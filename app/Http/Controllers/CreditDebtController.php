@@ -213,7 +213,7 @@ class CreditDebtController extends Controller
                 'overdue' => $query->whereDate('due_date', '<', $today->toDateString()),
                 'current_month' => $query
                     ->whereDate('due_date', '>=', $today->toDateString())
-                    ->whereBetween('due_date', [$periodStart->toDateString(), $endOfMonth->toDateString()]),
+                    ->whereDate('due_date', '>=', $periodStart->toDateString())->whereDate('due_date', '<=', $endOfMonth->toDateString()),
                 'future' => $query->whereDate('due_date', '>', $today->toDateString()),
                 'undated' => $query->whereNull('due_date'),
                 default => null,

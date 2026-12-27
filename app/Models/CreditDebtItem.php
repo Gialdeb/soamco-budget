@@ -229,17 +229,22 @@ class CreditDebtItem extends Model
 
     public function scopePartial(Builder $query): Builder
     {
-        return $query
-            ->withSum('payments as paid_amount_sum', 'amount')
-            ->having('paid_amount_sum', '>', 0)
-            ->havingRaw('paid_amount_sum < total_amount');
+        return $query->whereHas('payments')->where($query->qualifyColumn('total_amount'), '>', $this->paidAmountSubquery($query));
     }
 
     public function scopeSettled(Builder $query): Builder
     {
-        return $query
-            ->withSum('payments as paid_amount_sum', 'amount')
-            ->havingRaw('paid_amount_sum = total_amount');
+        return $query->whereHas('payments')->where($query->qualifyColumn('total_amount'), '<=', $this->paidAmountSubquery($query));
+    }
+
+    /**
+     * Rounded so that binary floating point drivers compare sums exactly.
+     */
+    private function paidAmountSubquery(Builder $query): Builder
+    {
+        return CreditDebtPayment::query()
+            ->selectRaw('round(sum(amount), 3)')
+            ->whereColumn('credit_debt_item_id', $query->qualifyColumn('id'));
     }
 
     public function scopeDueBefore(Builder $query, string $date): Builder
@@ -249,6 +254,6 @@ class CreditDebtItem extends Model
 
     public function scopeDueBetween(Builder $query, string $from, string $to): Builder
     {
-        return $query->whereBetween('due_date', [$from, $to]);
+        return $query->whereDate('due_date', '>=', $from)->whereDate('due_date', '<=', $to);
     }
 }
