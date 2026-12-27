@@ -191,6 +191,14 @@ return [
             'converted' => 'Convertita',
             'cancelled' => 'Annullata',
         ],
+        'recurrence_frequency' => [
+            'daily' => 'Giornaliera',
+            'weekly' => 'Settimanale',
+            'monthly' => 'Mensile',
+            'quarterly' => 'Trimestrale',
+            'yearly' => 'Annuale',
+            'custom' => 'Personalizzata',
+        ],
         'rule_field' => [
             'bank_description_raw' => 'Descrizione banca originale',
             'bank_description_clean' => 'Descrizione banca pulita',

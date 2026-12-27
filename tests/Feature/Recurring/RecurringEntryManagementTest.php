@@ -3546,3 +3546,111 @@ test('plan deletion safety preserves deletion of plans with no economic links', 
     }
     expect(Transaction::withTrashed()->count())->toBe(0)->and($c['account']->fresh()->getAttributes())->toBe($before);
 })->with(['recurring', 'installment']);
+
+test('exchange preview refuses an account the user can only view', function () {
+    $context = recurringManagementContext();
+    $viewer = User::factory()->create();
+    shareRecurringAccount($context['account'], $viewer, AccountMembershipRoleEnum::VIEWER);
+
+    $this->actingAs($viewer)
+        ->postJson(route('recurring-entries.exchange-preview'), ['account_uuid' => $context['account']->uuid, 'amount' => 10, 'start_date' => '2026-01-15'])
+        ->assertJsonValidationErrors(['account_uuid' => __('transactions.validation.account_unavailable')]);
+});
+
+test('quick reference creation checks category availability and direction', function () {
+    $context = recurringManagementContext();
+    $payload = ['name' => 'Provider', 'account_uuid' => $context['account']->uuid, 'category_uuid' => (string) Str::uuid(), 'direction' => 'expense'];
+    $before = TrackedItem::query()->count();
+
+    $this->actingAs($context['user'])
+        ->postJson(route('recurring-entries.tracked-items.store'), $payload)
+        ->assertJsonValidationErrors(['category_uuid' => __('ui.the_selected_category_is_unavailable_for_this_account_1b68614c')]);
+
+    $this->postJson(route('recurring-entries.tracked-items.store'), [...$payload, 'category_uuid' => $context['category']->uuid, 'direction' => 'income'])
+        ->assertJsonValidationErrors(['direction' => __('ui.the_plan_direction_must_match_the_selected_category_ac9d9e1c')]);
+
+    expect(TrackedItem::query()->count())->toBe($before);
+});
+
+test('interrupting pauses a regular plan and is refused for installment plans', function () {
+    $context = recurringManagementContext();
+    $recurring = createManagedRecurringEntry($context);
+    $installment = createManagedRecurringEntry($context, [
+        'title' => 'Sofa', 'entry_type' => RecurringEntryTypeEnum::INSTALLMENT->value,
+        'total_amount' => 300, 'installments_count' => 3, 'expected_amount' => null,
+        'end_mode' => RecurringEndModeEnum::AFTER_OCCURRENCES->value, 'occurrences_limit' => 3,
+    ]);
+
+    $this->actingAs($context['user'])
+        ->patch(route('recurring-entries.interrupt', $recurring->uuid))
+        ->assertRedirect(route('recurring-entries.show', $recurring->uuid));
+    $this->patch(route('recurring-entries.interrupt', $installment->uuid))
+        ->assertSessionHasErrors(['entry' => __('ui.restart_only_regular_recurring_plans')]);
+
+    expect($recurring->fresh()->status)->toBe(RecurringEntryStatusEnum::PAUSED)
+        ->and($installment->fresh()->status)->toBe(RecurringEntryStatusEnum::ACTIVE);
+});
+
+test('the plan index filters by direction account category and installment keyword', function () {
+    $context = recurringManagementContext();
+    $rent = createManagedRecurringEntry($context);
+    $sofa = createManagedRecurringEntry($context, [
+        'title' => 'Sofa', 'account_id' => $context['secondAccount']->id, 'entry_type' => RecurringEntryTypeEnum::INSTALLMENT->value,
+        'total_amount' => 300, 'installments_count' => 3, 'expected_amount' => null,
+        'end_mode' => RecurringEndModeEnum::AFTER_OCCURRENCES->value, 'occurrences_limit' => 3,
+    ]);
+
+    $uuids = fn (array $query): array => collect($this->actingAs($context['user'])
+        ->getJson(route('recurring-entries.index', ['year' => 2026, 'month' => 1, ...$query]))
+        ->assertOk()
+        ->json('recurringEntries'))->pluck('uuid')->sort()->values()->all();
+    $both = collect([$rent->uuid, $sofa->uuid])->sort()->values()->all();
+
+    expect($uuids(['direction' => 'expense']))->toBe($both)
+        ->and($uuids(['direction' => 'income']))->toBe([])
+        ->and($uuids(['account_id' => $context['secondAccount']->id]))->toBe([$sofa->uuid])
+        ->and($uuids(['category_id' => $context['category']->id]))->toBe($both)
+        ->and($uuids(['category_id' => 999999]))->toBe([])
+        ->and($uuids(['search' => 'Rateali']))->toBe([$sofa->uuid]);
+});
+
+test('the monthly calendar keeps income and expense totals apart', function () {
+    $context = recurringManagementContext();
+    $income = Category::query()->create(['user_id' => $context['user']->id, 'name' => 'Fees', 'slug' => 'fees', 'direction_type' => 'income', 'group_type' => 'income', 'is_active' => true, 'is_selectable' => true]);
+    createManagedRecurringEntry($context);
+    createManagedRecurringEntry($context, ['title' => 'Consulting', 'direction' => 'income', 'category_id' => $income->id, 'tracked_item_id' => null, 'merchant_id' => null, 'expected_amount' => 80]);
+
+    $calendar = $this->actingAs($context['user'])
+        ->getJson(route('recurring-entries.index', ['year' => 2026, 'month' => 1]))
+        ->assertOk()
+        ->json('monthlyCalendar');
+    $day = collect($calendar['days'])->firstWhere('date', '2026-01-15');
+
+    expect((float) $day['income_total'])->toBe(80.0)
+        ->and((float) $day['expense_total'])->toBe(50.0);
+
+    $summary = $calendar['summary'];
+    expect((float) $summary['planned_income_total'])->toBeGreaterThan(0.0)
+        ->and(fmod((float) $summary['planned_income_total'], 80.0))->toBe(0.0)
+        ->and(fmod((float) $summary['planned_expense_total'], 50.0))->toBe(0.0);
+});
+
+test('installment paid totals ignore allocations dated in the future', function () {
+    $context = recurringManagementContext();
+    $entry = createManagedRecurringEntry($context, [
+        'entry_type' => RecurringEntryTypeEnum::INSTALLMENT->value, 'total_amount' => 300, 'installments_count' => 3, 'expected_amount' => null,
+        'end_mode' => RecurringEndModeEnum::AFTER_OCCURRENCES->value, 'occurrences_limit' => 3,
+    ]);
+    $occurrence = $entry->occurrences()->orderBy('sequence_number')->firstOrFail();
+    foreach (['2026-01-10' => 40, today()->addMonth()->toDateString() => 25] as $date => $amount) {
+        $transaction = userTransaction($context['user'], $context['account'], ['transaction_date' => $date, 'value_date' => $date, 'amount' => $amount]);
+        $occurrence->paymentAllocations()->create(['transaction_id' => $transaction->id, 'amount_cents' => $amount * 100]);
+    }
+
+    $totals = $this->actingAs($context['user'])
+        ->getJson(route('recurring-entries.index', ['year' => 2026, 'month' => 1]))
+        ->assertOk()
+        ->json('monthlyCalendar.summary.installment_paid_totals');
+
+    expect(json_encode($totals))->toContain('40')->not->toContain('65');
+});

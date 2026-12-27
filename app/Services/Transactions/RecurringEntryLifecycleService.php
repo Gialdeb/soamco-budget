@@ -77,7 +77,6 @@ class RecurringEntryLifecycleService
     protected function runPostingPhase(): array
     {
         $createdCount = 0;
-        $warningCount = 0;
         $errorCount = 0;
         $today = CarbonImmutable::today()->toDateString();
 
@@ -101,7 +100,7 @@ class RecurringEntryLifecycleService
             ->orderByRaw('COALESCE(recurring_entry_occurrences.due_date, recurring_entry_occurrences.expected_date)')
             ->orderBy('recurring_entry_occurrences.id')
             ->get()
-            ->each(function (RecurringEntryOccurrence $occurrence) use (&$createdCount, &$warningCount, &$errorCount): void {
+            ->each(function (RecurringEntryOccurrence $occurrence) use (&$createdCount, &$errorCount): void {
                 try {
                     if (! app(RecurringEntryPeriodService::class)->allowsAutomaticPosting($occurrence)) {
                         return;
@@ -109,12 +108,6 @@ class RecurringEntryLifecycleService
                     if (app(SalaryOccurrenceService::class)->isBeyondEmployment($occurrence)) {
                         return;
                     }
-                    if ($occurrence->converted_transaction_id !== null) {
-                        $warningCount++;
-
-                        return;
-                    }
-
                     if (! is_numeric($occurrence->expected_amount) || (float) $occurrence->expected_amount <= 0) {
                         return;
                     }
@@ -136,7 +129,7 @@ class RecurringEntryLifecycleService
 
         return [
             'created_count' => $createdCount,
-            'warning_count' => $warningCount,
+            'warning_count' => 0,
             'error_count' => $errorCount,
         ];
     }

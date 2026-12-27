@@ -8,6 +8,8 @@ use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 beforeEach(function () {
     $this->withoutMiddleware(PreventRequestForgery::class);
@@ -109,4 +111,13 @@ test('the database unique constraint also prevents duplicate manual costs withou
     $this->manualEntry->manualCosts()->create($data);
     expect(fn () => $this->manualEntry->manualCosts()->create($data))
         ->toThrow(UniqueConstraintViolationException::class);
+});
+
+test('a duplicate saved concurrently is reported as a validation error', function () {
+    RecurringEntryManualCost::creating(function (RecurringEntryManualCost $cost): void {
+        DB::table($cost->getTable())->insert([...$cost->getAttributes(), 'uuid' => (string) Str::uuid()]);
+    });
+
+    $this->post($this->manualUrl, ['date' => '2000-01-01', 'amount' => '10.00'])
+        ->assertSessionHasErrors(['amount' => __('recurring_costs.duplicate')]);
 });

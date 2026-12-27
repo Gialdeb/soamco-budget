@@ -235,12 +235,8 @@ class RecurringEntryOccurrenceResource extends JsonResource
         return (float) $price;
     }
 
-    protected function transactionShowUrl(Transaction $transaction): ?string
+    protected function transactionShowUrl(Transaction $transaction): string
     {
-        if ($transaction->transaction_date === null) {
-            return null;
-        }
-
         return route('transactions.show', [
             'year' => $transaction->transaction_date->year,
             'month' => $transaction->transaction_date->month,
@@ -251,10 +247,6 @@ class RecurringEntryOccurrenceResource extends JsonResource
 
     protected function canRefundFromRecurringContext(): bool
     {
-        if ($this->convertedTransaction === null) {
-            return false;
-        }
-
         if ($this->read_can_refund !== null) {
             return (bool) $this->read_can_refund;
         }

@@ -557,22 +557,10 @@ class RecurringEntryOccurrenceGeneratorService
             'fourth' => 4,
         ][$ordinal];
 
-        $cursor = $month->startOfMonth();
-        $matches = 0;
+        // Every month holds each weekday at least four times.
+        $firstDay = $month->startOfMonth();
 
-        while ($cursor->month === $month->month) {
-            if ($cursor->dayOfWeekIso === $weekdayNumber) {
-                $matches++;
-            }
-
-            if ($matches === $index) {
-                return $cursor;
-            }
-
-            $cursor = $cursor->addDay();
-        }
-
-        return $month->endOfMonth();
+        return $firstDay->addDays(($weekdayNumber - $firstDay->dayOfWeekIso + 7) % 7 + ($index - 1) * 7);
     }
 
     protected function weekdayCode(CarbonImmutable $date): string
