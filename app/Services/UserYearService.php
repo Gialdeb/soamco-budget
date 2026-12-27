@@ -184,10 +184,6 @@ class UserYearService
             return null;
         }
 
-        if (in_array($nextYear, $availableYears, true)) {
-            return null;
-        }
-
         return [
             'next_year' => $nextYear,
             'current_year' => $currentYear,

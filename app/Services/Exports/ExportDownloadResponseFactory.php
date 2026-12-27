@@ -16,10 +16,6 @@ class ExportDownloadResponseFactory
         return response()->streamDownload(function () use ($headers, $rows): void {
             $output = fopen('php://output', 'wb');
 
-            if ($output === false) {
-                return;
-            }
-
             fwrite($output, "\xEF\xBB\xBF");
             fputcsv($output, $headers);
 
