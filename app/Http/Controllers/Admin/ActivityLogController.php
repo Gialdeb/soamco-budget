@@ -11,7 +11,6 @@ use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -21,6 +20,11 @@ class ActivityLogController extends Controller
 {
     public function __invoke(Request $request): Response
     {
+        $request->validate([
+            'date_from' => ['nullable', 'date'],
+            'date_to' => ['nullable', 'date'],
+        ]);
+
         $subjectTypes = $this->subjectTypes();
         $subjectType = $request->string('subject_type')->toString();
         $event = $request->string('event')->toString();
@@ -47,11 +51,11 @@ class ActivityLogController extends Controller
                 ->where('causer_id', $causerId);
         }
 
-        if ($dateFrom instanceof Carbon) {
+        if ($dateFrom !== null) {
             $query->whereDate('created_at', '>=', $dateFrom->toDateString());
         }
 
-        if ($dateTo instanceof Carbon) {
+        if ($dateTo !== null) {
             $query->whereDate('created_at', '<=', $dateTo->toDateString());
         }
 
@@ -252,18 +256,6 @@ class ActivityLogController extends Controller
             return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: null;
         }
 
-        if ($value instanceof \BackedEnum) {
-            return (string) $value->value;
-        }
-
-        if ($value instanceof \Stringable) {
-            return (string) $value;
-        }
-
-        if (is_scalar($value)) {
-            return (string) $value;
-        }
-
-        return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: null;
+        return (string) $value;
     }
 }
