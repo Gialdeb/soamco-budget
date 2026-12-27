@@ -40,9 +40,9 @@ it('runs a full backup and stores an honest application snapshot manifest withou
         ->and($run->pipeline)->toBe('full_backup')
         ->and($run->context['environment'])->toBe(app()->environment())
         ->and($run->context['backup_disk'])->toBe('local')
-        ->and($run->context['backup_root'])->toContain('framework/testing/disks/local')
+        ->and($run->context['backup_root'])->toStartWith(rtrim(Storage::disk('local')->path(''), '/'))
         ->and($run->result['path'])->not->toBeEmpty()
-        ->and($run->result['absolute_path'])->toContain('framework/testing/disks/local/backups/full/')
+        ->and($run->result['absolute_path'])->toStartWith(Storage::disk('local')->path('backups/full/'))
         ->and(Storage::disk('local')->exists($run->result['path']))->toBeTrue()
         ->and($run->result['table_count'])->toBeGreaterThan(0)
         ->and($run->result['restore_capability'])->toBe('manual_rebuild_required');
@@ -80,9 +80,9 @@ it('runs a user backup with a structured snapshot that is readable for a future 
         ->and($run->pipeline)->toBe('user_backup')
         ->and($run->context['environment'])->toBe(app()->environment())
         ->and($run->context['backup_disk'])->toBe('local')
-        ->and($run->context['backup_root'])->toContain('framework/testing/disks/local')
+        ->and($run->context['backup_root'])->toStartWith(rtrim(Storage::disk('local')->path(''), '/'))
         ->and($run->result['user_count'])->toBe(1)
-        ->and($run->result['absolute_path'])->toContain('framework/testing/disks/local/backups/users/')
+        ->and($run->result['absolute_path'])->toStartWith(Storage::disk('local')->path('backups/users/'))
         ->and(Storage::disk('local')->exists($run->result['path']))->toBeTrue()
         ->and($run->result['restore_capability'])->toBe('structured_export_for_targeted_restore');
 

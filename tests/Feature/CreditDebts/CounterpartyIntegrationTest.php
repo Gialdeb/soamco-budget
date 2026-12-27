@@ -279,7 +279,7 @@ test('shared transaction currencies are presented separately and cannot be settl
     integrationSharedExpense($user, $counterparty);
     $usd = createTestAccount($user, ['currency' => 'USD', 'currency_code' => 'USD']);
     userTransaction($user, $usd, ['amount' => '50.00', 'shared_expense_counterparty_id' => $counterparty->id, 'shared_expense_paid_by' => 'self', 'shared_expense_my_share_cents' => 2500, 'shared_expense_counterparty_share_cents' => 2500]);
-    CreditDebtItem::factory()->forAccount($usd)->create(['counterparty_id' => $counterparty->id, 'total_amount' => '200.00']);
+    CreditDebtItem::factory()->forAccount($usd)->create(['counterparty_id' => $counterparty->id, 'total_amount' => '200.00', 'due_date' => today()->toDateString()]);
     $service = app(CounterpartyBalanceService::class);
     expect($service->balance($user, $counterparty, 'EUR')['total_cents'])->toBe(5000)
         ->and($service->balance($user, $counterparty, 'USD'))->toBe(['currency' => 'USD', 'manual_cents' => 20000, 'shared_cents' => 2500, 'total_cents' => 22500]);

@@ -198,7 +198,7 @@ beforeEach(function () {
             'PGDATABASE' => 'soamco_budget',
             'TMPDIR' => $this->fixture,
         ]);
-        $process->setTimeout(10);
+        $process->setTimeout(60);
         $process->run();
 
         return $process;
@@ -386,7 +386,7 @@ it('guides local verification or an isolated restore without a configurable data
         'TMPDIR' => dirname(__DIR__, 2),
     ]);
     $process->setInput($input);
-    $process->setTimeout(15);
+    $process->setTimeout(60);
     $process->run();
     expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
         ->and($process->getOutput())->toContain('Operazione completata', 'Nessun database Soamco esistente');

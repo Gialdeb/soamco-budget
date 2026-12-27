@@ -6,6 +6,7 @@ use App\Models\ChangelogRelease;
 use App\Models\ChangelogReleaseTranslation;
 use App\Models\ChangelogSection;
 use App\Models\ChangelogSectionTranslation;
+use App\Models\User;
 
 it('returns only published releases in semver order for the public changelog feed', function () {
     $older = ChangelogRelease::factory()->published()->create([
@@ -130,4 +131,15 @@ it('returns localized release detail with ordered sections and items', function 
         ->assertJsonPath('data.sections.0.key', 'new')
         ->assertJsonPath('data.sections.0.items.0.title', 'Prima')
         ->assertJsonPath('data.sections.1.key', 'fixed');
+});
+
+it('localizes the feed with the visitor locale when no locale is requested', function () {
+    $release = ChangelogRelease::factory()->published()->create();
+    ChangelogReleaseTranslation::factory()->create(['release_id' => $release->id, 'locale' => 'it', 'title' => 'Titolo italiano']);
+    ChangelogReleaseTranslation::factory()->create(['release_id' => $release->id, 'locale' => 'en', 'title' => 'English title']);
+
+    $this->actingAs(User::factory()->create(['locale' => 'en']))
+        ->getJson(route('changelog.releases.index'))
+        ->assertOk()
+        ->assertJsonPath('data.0.title', 'English title');
 });
