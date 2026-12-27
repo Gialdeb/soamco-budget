@@ -176,16 +176,17 @@ class TextPdfDocument
         $columnWidth = 126;
         $rowHeight = 42;
         $x = self::MARGIN_X;
-        $y = $this->cursorY;
 
         $this->ensureSpace($rowHeight + 8);
+        $y = $this->cursorY;
 
         foreach ($items as $index => $item) {
             $column = $index % 4;
 
             if ($index > 0 && $column === 0) {
-                $y -= $rowHeight + 8;
+                $this->cursorY = $y - $rowHeight - 8;
                 $this->ensureSpace($rowHeight + 8);
+                $y = $this->cursorY;
             }
 
             $cardX = $x + ($column * $columnWidth);
