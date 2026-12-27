@@ -271,3 +271,16 @@ test('inline shared creation reuses a matching personal reference without creati
     ])->assertSessionHasNoErrors();
     expect(TrackedItem::count())->toBe($count)->and(Transaction::sole()->shared_expense_counterparty_id)->toBe($reference->id);
 });
+
+test('a submitted draft fills the companion id field of the reference', function () {
+    $token = draftReference($this);
+    $this->post(route('transactions.store', ['year' => 2026, 'month' => 10]), [...$this->submission, 'tracked_item_uuid' => $token, 'tracked_item_id' => null])->assertSessionHasNoErrors();
+    expect(Transaction::where('description', 'Conferma riferimento')->sole()->tracked_item_id)->toBe(TrackedItem::where('slug', 'speak-up')->sole()->id);
+});
+
+test('a companion id that contradicts the draft is rejected and nothing is created', function () {
+    $token = draftReference($this);
+    $this->postJson(route('transactions.store', ['year' => 2026, 'month' => 10]), [...$this->submission, 'tracked_item_uuid' => $token, 'tracked_item_id' => 999999])
+        ->assertUnprocessable()->assertJsonValidationErrors('tracked_item_uuid');
+    expect(TrackedItem::where('name', 'Speak Up')->exists())->toBeFalse()->and(Transaction::count())->toBe(0);
+});

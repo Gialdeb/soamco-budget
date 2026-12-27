@@ -30,7 +30,7 @@ class UpdateTrackedItemRequest extends FormRequest
         /** @var TrackedItem $trackedItem */
         $trackedItem = $this->route('trackedItem');
 
-        return $this->trackedItemRules($this->user()->id, $trackedItem, null);
+        return $this->trackedItemRules($this->user()->id, $trackedItem);
     }
 
     protected function prepareForValidation(): void
@@ -70,7 +70,6 @@ class UpdateTrackedItemRequest extends FormRequest
                     ->unique()
                     ->values()
                     ->all(),
-                null,
             ),
             'settings' => [
                 'transaction_group_keys' => collect($this->input('settings.transaction_group_keys', []))
@@ -94,7 +93,6 @@ class UpdateTrackedItemRequest extends FormRequest
                 $this->integer('parent_id') ?: null,
                 $trackedItem,
                 $this->boolean('is_active'),
-                null,
             );
 
             if (($this->filled('parent_uuid') || $this->filled('parent_id')) && ! $this->integer('parent_id')) {

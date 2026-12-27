@@ -118,8 +118,6 @@ class UpdateSharedCategoryRequest extends FormRequest
                 $this->integer('parent_id') ?: null,
                 $category,
                 $this->boolean('is_active'),
-                $this->input('direction_type'),
-                $this->input('group_type'),
             );
 
             if (($this->filled('parent_uuid') || $this->filled('parent_id')) && ! $this->integer('parent_id')) {
@@ -137,10 +135,8 @@ class UpdateSharedCategoryRequest extends FormRequest
     protected function validateParentCategory(
         Account $account,
         ?int $parentId,
-        ?Category $category = null,
-        ?bool $isActive = null,
-        ?string $directionType = null,
-        ?string $groupType = null,
+        Category $category,
+        bool $isActive,
     ): ?string {
         if ($parentId === null) {
             return null;
@@ -156,25 +152,20 @@ class UpdateSharedCategoryRequest extends FormRequest
             return __('ui.the_selected_parent_category_is_invalid_2bd73faa');
         }
 
-        if ($category !== null && $parentId === $category->id) {
+        if ($parentId === $category->id) {
             return __('ui.a_category_cannot_be_its_own_parent_362a9b26');
         }
 
-        if ($category !== null) {
-            $descendantIds = CategoryHierarchy::descendantIds($categories, $category->id);
-
-            if (in_array($parentId, $descendantIds, true)) {
-                return __('ui.a_descendant_cannot_be_assigned_as_a_parent_category_c4b18b25');
-            }
+        if (in_array($parentId, CategoryHierarchy::descendantIds($categories, $category->id), true)) {
+            return __('ui.a_descendant_cannot_be_assigned_as_a_parent_category_c4b18b25');
         }
 
-        if ($isActive === true && ! $parentCategory->is_active) {
+        if ($isActive && ! $parentCategory->is_active) {
             return __('ui.an_active_category_cannot_belong_to_an_inactive_parent_category_0d5ee935');
         }
 
         if (
-            $category !== null
-            && $category->parent_id !== null
+            $category->parent_id !== null
             && $parentId !== $category->parent_id
             && (
                 $parentCategory->direction_type?->value !== $category->direction_type?->value
@@ -185,28 +176,10 @@ class UpdateSharedCategoryRequest extends FormRequest
         }
 
         $parentDepth = $this->categoryDepth($categories, $parentCategory->id);
-        $subtreeHeight = $category !== null
-            ? $this->categorySubtreeHeight($categories, $category)
-            : 0;
+        $subtreeHeight = $this->categorySubtreeHeight($categories, $category);
 
         if (($parentDepth + 1 + $subtreeHeight) > 2) {
             return __('categories.validation.max_depth');
-        }
-
-        if (
-            $directionType !== null
-            && $parentCategory->direction_type?->value !== null
-            && $directionType !== $parentCategory->direction_type->value
-        ) {
-            return __('ui.a_child_category_must_have_the_same_financial_direction_as_its_p_a00486b6');
-        }
-
-        if (
-            $groupType !== null
-            && $parentCategory->group_type?->value !== null
-            && $groupType !== $parentCategory->group_type->value
-        ) {
-            return __('ui.a_child_category_must_have_the_same_group_as_its_parent_bf8c3e20');
         }
 
         return null;
@@ -240,27 +213,14 @@ class UpdateSharedCategoryRequest extends FormRequest
     protected function categorySubtreeHeight(Collection $categories, Category $category): int
     {
         $childrenByParent = $categories->groupBy('parent_id');
-        $cache = [];
 
-        $resolve = function (int $categoryId) use (&$resolve, $childrenByParent, &$cache): int {
-            if (array_key_exists($categoryId, $cache)) {
-                return $cache[$categoryId];
-            }
-
+        $resolve = function (int $categoryId) use (&$resolve, $childrenByParent): int {
             /** @var Collection<int, Category> $children */
             $children = $childrenByParent->get($categoryId, collect());
 
-            if ($children->isEmpty()) {
-                $cache[$categoryId] = 0;
-
-                return 0;
-            }
-
-            $cache[$categoryId] = 1 + $children
-                ->map(fn (Category $child): int => $resolve($child->id))
-                ->max();
-
-            return $cache[$categoryId];
+            return $children->isEmpty()
+                ? 0
+                : 1 + $children->map(fn (Category $child): int => $resolve($child->id))->max();
         };
 
         return $resolve($category->id);

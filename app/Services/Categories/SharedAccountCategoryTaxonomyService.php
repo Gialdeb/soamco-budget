@@ -186,7 +186,7 @@ class SharedAccountCategoryTaxonomyService
 
         $categoriesById = Category::query()
             ->sharedForAccount($account->id)
-            ->get(['id', 'parent_id', 'name', 'group_type'])
+            ->get(['id', 'parent_id', 'name', 'slug', 'group_type'])
             ->keyBy('id');
 
         if (! $categoriesById->has($sharedCategory->id)) {
@@ -210,11 +210,7 @@ class SharedAccountCategoryTaxonomyService
         }
 
         $lineage = array_reverse($lineage);
-        $sharedRoot = $lineage[0] ?? null;
-
-        if (! $sharedRoot instanceof Category || $sharedRoot->group_type === null) {
-            return null;
-        }
+        $sharedRoot = $lineage[0];
 
         $currentSource = Category::query()
             ->ownedBy($account->user_id)
@@ -256,7 +252,7 @@ class SharedAccountCategoryTaxonomyService
         Account $account,
         Category $sourceCategory,
         bool $preserveSourceSlug = false,
-    ): ?Category {
+    ): Category {
         $this->ensureForAccount($account);
 
         if ((int) ($sourceCategory->account_id ?? 0) === (int) $account->id) {
@@ -387,10 +383,6 @@ class SharedAccountCategoryTaxonomyService
                 }
 
                 $sharedCategory = $this->ensurePathFromSourceCategory($account, $category);
-
-                if ($sharedCategory->id === $transaction->category_id) {
-                    return;
-                }
 
                 $transaction->forceFill([
                     'category_id' => $sharedCategory->id,
@@ -536,18 +528,11 @@ class SharedAccountCategoryTaxonomyService
         return sprintf('shared-%d-%d-%s', $account->id, $parent->id, $normalizedBaseSlug);
     }
 
-    /**
-     * @param  array<int, int>  $keepCategoryIds
-     */
-    protected function pruneUnusedSharedCategories(Account $account, array $keepCategoryIds = []): void
+    protected function pruneUnusedSharedCategories(Account $account): void
     {
         $categories = Category::query()
             ->sharedForAccount($account->id)
             ->get(['id', 'parent_id']);
-
-        if ($categories->isEmpty()) {
-            return;
-        }
 
         $usedCategoryIds = Transaction::query()
             ->where('account_id', $account->id)
@@ -579,21 +564,6 @@ class SharedAccountCategoryTaxonomyService
             ->pluck('id')
             ->map(fn ($id): int => (int) $id)
             ->all();
-
-        foreach ($keepCategoryIds as $categoryId) {
-            $currentCategoryId = $categoryId;
-            $visited = [];
-
-            while ($currentCategoryId > 0 && $categoriesById->has($currentCategoryId)) {
-                if (in_array($currentCategoryId, $visited, true)) {
-                    break;
-                }
-
-                $visited[] = $currentCategoryId;
-                $keepIds[] = $currentCategoryId;
-                $currentCategoryId = (int) ($categoriesById[$currentCategoryId]->parent_id ?? 0);
-            }
-        }
 
         $keepIds = array_values(array_unique([...$keepIds, ...$rootIds]));
 
