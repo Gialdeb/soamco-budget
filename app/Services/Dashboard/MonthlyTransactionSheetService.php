@@ -2,7 +2,6 @@
 
 namespace App\Services\Dashboard;
 
-use App\Enums\CategoryDirectionTypeEnum;
 use App\Enums\CategoryGroupTypeEnum;
 use App\Enums\RecurringOccurrenceStatusEnum;
 use App\Enums\TransactionDirectionEnum;
@@ -118,7 +117,7 @@ class MonthlyTransactionSheetService
             'planned_occurrences' => $plannedOccurrences,
             'editor' => [
                 'can_edit' => ! $isClosedYear && $editableAccountIds !== [],
-                'group_options' => $this->buildEditorGroupOptions($accessibleOwnerIds),
+                'group_options' => $this->buildEditorGroupOptions(),
                 'type_options' => $this->buildEditorTypeOptions(),
                 'default_account_uuid' => Account::query()
                     ->defaultOwnedBy($user->id)
@@ -547,22 +546,15 @@ class MonthlyTransactionSheetService
      * @param  array<int, array<string, mixed>>  $rows
      * @return array<int, array<string, mixed>>
      */
-    protected function flattenRows(array $rows, array $visited = []): array
+    protected function flattenRows(array $rows): array
     {
         $items = [];
 
         foreach ($rows as $row) {
-            // Prevent infinite loops by checking for cycles
-            $rowId = $row['uuid'] ?? $row['id'] ?? json_encode($row);
-            if (in_array($rowId, $visited, true)) {
-                continue;
-            }
-
-            $visited[] = $rowId;
             $items[] = collect($row)->except('children')->all();
 
             if (isset($row['children']) && is_array($row['children']) && $row['children'] !== []) {
-                $items = [...$items, ...$this->flattenRows($row['children'], $visited)];
+                $items = [...$items, ...$this->flattenRows($row['children'])];
             }
         }
 
@@ -1155,10 +1147,10 @@ class MonthlyTransactionSheetService
                 RecurringOccurrenceStatusEnum::GENERATED->value,
             ])
             ->where(function (Builder $query) use ($periodStart, $periodEnd): void {
-                $query->whereBetween('due_date', [$periodStart, $periodEnd])
+                $query->whereDate('due_date', '>=', $periodStart)->whereDate('due_date', '<=', $periodEnd)
                     ->orWhere(function (Builder $fallback) use ($periodStart, $periodEnd): void {
                         $fallback->whereNull('due_date')
-                            ->whereBetween('expected_date', [$periodStart, $periodEnd]);
+                            ->whereDate('expected_date', '>=', $periodStart)->whereDate('expected_date', '<=', $periodEnd);
                     });
             })
             ->whereHas('recurringEntry', function (Builder $query) use ($user): void {
@@ -1260,10 +1252,6 @@ class MonthlyTransactionSheetService
 
         if ($openingTransactionDate instanceof \DateTimeInterface) {
             return CarbonImmutable::instance($openingTransactionDate);
-        }
-
-        if (is_string($openingTransactionDate)) {
-            return CarbonImmutable::parse($openingTransactionDate);
         }
 
         if ($account->opening_balance_date !== null) {
@@ -1425,10 +1413,6 @@ class MonthlyTransactionSheetService
             ->get(['account_id', 'transaction_date', 'balance_after']);
 
         foreach ($transactions as $transaction) {
-            if ($transaction->account_id === null || $transaction->balance_after === null) {
-                continue;
-            }
-
             $accountId = (int) $transaction->account_id;
 
             if (array_key_exists($accountId, $balances) || ! $accountsById->has($accountId)) {
@@ -1531,32 +1515,6 @@ class MonthlyTransactionSheetService
         }
 
         return null;
-    }
-
-    /**
-     * @param  array{income: float, expense: float}  $totals
-     */
-    protected function applyTransactionToTotals(array &$totals, Transaction $transaction, float $amount): void
-    {
-        if ($transaction->kind === TransactionKindEnum::REFUND) {
-            if ($transaction->direction === TransactionDirectionEnum::INCOME) {
-                $totals['expense'] -= $amount;
-
-                return;
-            }
-
-            $totals['income'] -= $amount;
-
-            return;
-        }
-
-        if ($transaction->direction === TransactionDirectionEnum::INCOME) {
-            $totals['income'] += $amount;
-
-            return;
-        }
-
-        $totals['expense'] += $amount;
     }
 
     protected function resolveAggregatedAccountBalanceAt(
@@ -1730,10 +1688,7 @@ class MonthlyTransactionSheetService
                             : null,
                         'icon' => $category['icon'] ?? null,
                         'color' => $category['color'] ?? null,
-                        'type_key' => $category['group_type']
-                            ?: ($category['direction_type'] === TransactionDirectionEnum::INCOME->value
-                                ? CategoryGroupTypeEnum::INCOME->value
-                                : CategoryGroupTypeEnum::EXPENSE->value),
+                        'type_key' => $category['group_type'],
                         'direction_type' => $category['direction_type'],
                         'group_type' => $category['group_type'],
                         'is_active' => (bool) $category['is_active'],
@@ -1757,30 +1712,8 @@ class MonthlyTransactionSheetService
     /**
      * @return array<int, array{value: string, label: string, create_only?: bool}>
      */
-    protected function buildEditorGroupOptions(array $ownerIds): array
+    protected function buildEditorGroupOptions(): array
     {
-        $availableGroupKeys = Category::query()
-            ->whereIn('user_id', $ownerIds !== [] ? $ownerIds : [0])
-            ->where('is_active', true)
-            ->where('is_selectable', true)
-            ->get(['group_type', 'direction_type'])
-            ->map(function (Category $category): ?string {
-                if ($category->group_type !== null) {
-                    return $category->group_type->value;
-                }
-
-                return $category->direction_type === CategoryDirectionTypeEnum::INCOME
-                    ? CategoryGroupTypeEnum::INCOME->value
-                    : ($category->direction_type === CategoryDirectionTypeEnum::EXPENSE
-                        ? CategoryGroupTypeEnum::EXPENSE->value
-                        : null);
-            })
-            ->filter(fn (?string $group): bool => $group !== null)
-            ->map(fn ($group): string => (string) $group)
-            ->unique()
-            ->values()
-            ->all();
-
         $preferredOrder = [
             CategoryGroupTypeEnum::INCOME->value,
             CategoryGroupTypeEnum::EXPENSE->value,
@@ -1900,10 +1833,6 @@ class MonthlyTransactionSheetService
                 ->each(function (Budget $budget) use ($account, &$budgetByCategoryId): void {
                     $sourceCategory = $budget->category;
 
-                    if (! $sourceCategory instanceof Category) {
-                        return;
-                    }
-
                     $canonicalCategory = $account->getAttribute('is_shared')
                         ? $this->sharedAccountCategoryTaxonomyService->findCategoryForAccount($account, (int) $sourceCategory->id, materialize: false)
                         : $sourceCategory;
@@ -1944,10 +1873,7 @@ class MonthlyTransactionSheetService
                     'uuid' => (string) $category['uuid'],
                     'key' => 'editor-category:'.$category['uuid'],
                     'label' => (string) ($category['full_path'] ?? $category['name'] ?? __('app.common.category')),
-                    'group_key' => $category['group_type']
-                        ?: ($category['direction_type'] === TransactionDirectionEnum::INCOME->value
-                            ? CategoryGroupTypeEnum::INCOME->value
-                            : CategoryGroupTypeEnum::EXPENSE->value),
+                    'group_key' => $category['group_type'],
                     'actual_raw' => $actual,
                     'budget_raw' => $budget,
                     'progress_percentage' => $budget > 0 ? round(($actual / $budget) * 100, 1) : 0.0,
@@ -2119,15 +2045,7 @@ class MonthlyTransactionSheetService
 
     protected function sectionKeyForCategory(Category $category): string
     {
-        if ($category->group_type instanceof CategoryGroupTypeEnum) {
-            return $category->group_type->value;
-        }
-
-        return match ($category->direction_type?->value) {
-            'income' => CategoryGroupTypeEnum::INCOME->value,
-            'expense' => CategoryGroupTypeEnum::EXPENSE->value,
-            default => 'other',
-        };
+        return $category->group_type->value;
     }
 
     protected function sectionLabel(string $sectionKey): string
@@ -2174,7 +2092,6 @@ class MonthlyTransactionSheetService
             CategoryGroupTypeEnum::SAVING->value => __('dashboard.sections.saving'),
             CategoryGroupTypeEnum::TAX->value => __('dashboard.sections.tax'),
             CategoryGroupTypeEnum::INVESTMENT->value => __('dashboard.sections.investment'),
-            CategoryGroupTypeEnum::TRANSFER->value => __('dashboard.sections.transfer'),
             default => __('dashboard.sections.other'),
         };
     }

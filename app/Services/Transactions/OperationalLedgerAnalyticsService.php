@@ -35,10 +35,7 @@ class OperationalLedgerAnalyticsService
             ->whereIn('account_id', $accountIds !== [] ? $accountIds : [0])
             ->where('status', TransactionStatusEnum::CONFIRMED->value)
             ->where('kind', '!=', TransactionKindEnum::OPENING_BALANCE->value)
-            ->whereBetween('transaction_date', [
-                $start->toDateString(),
-                $end->toDateString(),
-            ]);
+            ->whereDate('transaction_date', '>=', $start->toDateString())->whereDate('transaction_date', '<=', $end->toDateString());
 
         if (! $includeInternalTransfers) {
             $query->where('is_transfer', false);
