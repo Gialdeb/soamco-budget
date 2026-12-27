@@ -3,6 +3,7 @@
 namespace App\Supports\Imports;
 
 use Carbon\Carbon;
+use InvalidArgumentException;
 
 class ImportFormatRowMapper
 {
@@ -195,7 +196,7 @@ class ImportFormatRowMapper
 
         if ($date !== null && $time !== null && $dateTimeFormat !== null) {
             try {
-                return Carbon::createFromFormat($dateTimeFormat, trim($date.' '.$time))->format('d/m/Y');
+                return $this->reformatDate($dateTimeFormat, trim($date.' '.$time));
             } catch (\Throwable) {
                 return $this->normalizeDate($date, $profile);
             }
@@ -211,10 +212,24 @@ class ImportFormatRowMapper
         }
 
         try {
-            return Carbon::createFromFormat($profile->dateFormat(), $value)->format('d/m/Y');
+            return $this->reformatDate($profile->dateFormat(), $value);
         } catch (\Throwable) {
             return $value;
         }
+    }
+
+    /**
+     * Convert to d/m/Y, rejecting dates that would overflow into another month.
+     */
+    protected function reformatDate(string $format, string $value): string
+    {
+        $date = Carbon::createFromFormat($format, $value);
+
+        if ((Carbon::getLastErrors()['warning_count'] ?? 0) > 0) {
+            throw new InvalidArgumentException('The date does not exist.');
+        }
+
+        return $date->format('d/m/Y');
     }
 
     protected function normalizeDescription(?string $value, ImportFormatProfile $profile): ?string

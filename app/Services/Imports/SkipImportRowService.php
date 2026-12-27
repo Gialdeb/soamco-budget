@@ -17,8 +17,8 @@ class SkipImportRowService
     {
         return DB::transaction(function () use ($import, $row) {
             if (in_array($row->status, [
-                ImportRowStatusEnum::IMPORTED->value,
-                ImportRowStatusEnum::ROLLED_BACK->value,
+                ImportRowStatusEnum::IMPORTED,
+                ImportRowStatusEnum::ROLLED_BACK,
             ], true)) {
                 return $row;
             }

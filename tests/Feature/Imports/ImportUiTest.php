@@ -2603,3 +2603,56 @@ test('active imports cannot be deleted', function () {
             'import' => 'Puoi eliminare solo import già annullati.',
         ]);
 });
+
+test('import ready reports that nothing was imported when no ready row has a usable account', function () {
+    $user = importUiUser();
+    $account = importUiAccount($user);
+    $import = importUiRecord($user, $account, importUiFormat($account->bank));
+    $import->update(['account_id' => null]);
+    $row = ImportRow::query()->create([
+        'import_id' => $import->id, 'row_index' => 1, 'parse_status' => ImportRowParseStatusEnum::PARSED, 'status' => ImportRowStatusEnum::READY,
+        'normalized_payload' => ['type' => 'expense', 'date' => '2026-03-01', 'amount' => 10, 'account_id' => 999999],
+    ]);
+
+    $this->actingAs($user)
+        ->post(route('imports.import-ready', $import))
+        ->assertRedirect(route('imports.show', $import->uuid))
+        ->assertSessionHasErrors(['import' => __('imports.flash.import_ready_none')]);
+
+    expect($row->fresh()->status)->toBe(ImportRowStatusEnum::NEEDS_REVIEW)
+        ->and(Transaction::query()->count())->toBe(0);
+});
+
+test('import rows without a raw type are labelled from their normalized type', function (string $type) {
+    $user = importUiUser();
+    $account = importUiAccount($user);
+    $import = importUiRecord($user, $account, importUiFormat($account->bank));
+    ImportRow::query()->create([
+        'import_id' => $import->id, 'row_index' => 1, 'parse_status' => ImportRowParseStatusEnum::PARSED, 'status' => ImportRowStatusEnum::READY,
+        'normalized_payload' => ['type' => $type],
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('imports.show', $import->uuid))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('rows.0.type_label', __("imports.enums.normalized_type.{$type}")));
+})->with(['income', 'expense', 'bill', 'debt', 'saving', 'transfer']);
+
+test('the imports list offers deletion for rolled back imports and names other bank formats', function () {
+    $this->seed(RolesAndPermissionsSeeder::class);
+    $user = importUiUser();
+    $user->assignRole('admin');
+    $account = importUiAccount($user);
+    $format = importUiFormat($account->bank);
+    $format->update(['type' => ImportFormatTypeEnum::BANK_CSV, 'settings' => []]);
+    $import = importUiRecord($user, $account, $format);
+    $import->update(['status' => ImportStatusEnum::ROLLED_BACK]);
+
+    $this->actingAs($user)
+        ->get(route('imports.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('imports.data.0.can_delete', true)
+            ->where('imports.data.0.delete_url', route('imports.destroy', $import->uuid))
+            ->where('options.formats.0.parser_label', ImportFormatTypeEnum::BANK_CSV->label()));
+});
