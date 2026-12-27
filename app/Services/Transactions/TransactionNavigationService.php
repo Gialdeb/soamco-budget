@@ -29,7 +29,7 @@ class TransactionNavigationService
         $transactionQuery = $this->accessibleTransactionQuery($user);
 
         $monthlyCounts = (clone $transactionQuery)
-            ->selectRaw($this->datePartExpression('month', 'transaction_date').' as month')
+            ->selectRaw($this->monthExpression('transaction_date').' as month')
             ->selectRaw('COUNT(*) as aggregate, MAX(transaction_date) as last_recorded_at')
             ->whereYear('transaction_date', $year)
             ->whereDate('transaction_date', '<=', $periodEndDate->toDateString())
@@ -111,7 +111,7 @@ class TransactionNavigationService
 
         $latestMonthWithData = $this->accessibleTransactionQuery($user)
             ->whereYear('transaction_date', $year)
-            ->selectRaw('MAX('.$this->datePartExpression('month', 'transaction_date').') as month')
+            ->selectRaw('MAX('.$this->monthExpression('transaction_date').') as month')
             ->value('month');
 
         if (is_numeric($latestMonthWithData)) {
@@ -153,22 +153,12 @@ class TransactionNavigationService
         return 12;
     }
 
-    protected function datePartExpression(string $part, string $column): string
+    protected function monthExpression(string $column): string
     {
-        $driver = DB::connection()->getDriverName();
-
-        return match ($driver) {
-            'sqlite' => match ($part) {
-                'year' => "CAST(strftime('%Y', {$column}) AS INTEGER)",
-                'month' => "CAST(strftime('%m', {$column}) AS INTEGER)",
-                default => "CAST(strftime('%d', {$column}) AS INTEGER)",
-            },
-            'mysql', 'mariadb' => match ($part) {
-                'year' => "YEAR({$column})",
-                'month' => "MONTH({$column})",
-                default => "DAY({$column})",
-            },
-            default => 'EXTRACT('.strtoupper($part)." FROM {$column})::int",
+        return match (DB::connection()->getDriverName()) {
+            'sqlite' => "CAST(strftime('%m', {$column}) AS INTEGER)",
+            'mysql', 'mariadb' => "MONTH({$column})",
+            default => "EXTRACT(MONTH FROM {$column})::int",
         };
     }
 

@@ -457,7 +457,7 @@ class TransactionsController extends Controller
         int $month,
         string $transactionUuid
     ): RedirectResponse {
-        $transaction = $this->accessibleTransactionByUuid($request, $transactionUuid, $year, $month, true, true);
+        $transaction = $this->accessibleTransactionByUuid($request, $transactionUuid, $year, $month, true);
         $this->userYearService->ensureYearIsOpen($request->user(), $year, 'transaction');
 
         $this->transactionMutationService->restore($request->user(), $transaction);
@@ -474,7 +474,7 @@ class TransactionsController extends Controller
         int $month,
         string $transactionUuid
     ): RedirectResponse {
-        $transaction = $this->accessibleTransactionByUuid($request, $transactionUuid, $year, $month, true, true);
+        $transaction = $this->accessibleTransactionByUuid($request, $transactionUuid, $year, $month, true);
         $this->userYearService->ensureYearIsOpen($request->user(), $year, 'transaction');
 
         $this->transactionMutationService->forceDelete($request->user(), $transaction);
@@ -558,25 +558,14 @@ class TransactionsController extends Controller
         ];
     }
 
-    protected function resolvedTypeKeyForCategory(Category $category): string
-    {
-        return $category->group_type?->value
-            ?? ($category->direction_type?->value === 'income' ? 'income' : 'expense');
-    }
-
     protected function accessibleTransactionByUuid(
         Request $request,
         string $transactionUuid,
         int $year,
         int $month,
-        bool $withTrashed = false,
         bool $requireEdit = false,
     ): Transaction {
-        $query = $withTrashed
-            ? Transaction::withTrashed()
-            : Transaction::query();
-
-        $transaction = $query->where('uuid', $transactionUuid)->firstOrFail();
+        $transaction = Transaction::withTrashed()->where('uuid', $transactionUuid)->firstOrFail();
 
         return $this->accessibleTransaction($request, $transaction, $year, $month, $requireEdit);
     }
