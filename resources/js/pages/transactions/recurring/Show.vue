@@ -3203,7 +3203,7 @@ function isFutureOccurrence(
                                             <MobileAmountInput
                                                 v-model="amountForm.amount"
                                                 :currency-code="entry.currency"
-                                                min="0.01"
+                                                min="0"
                                                 class="h-9 rounded-xl text-right"
                                             />
                                             <Button
@@ -3742,7 +3742,7 @@ function isFutureOccurrence(
                                                         v-model="
                                                             amountForm.amount
                                                         "
-                                                        min="0.01"
+                                                        min="0"
                                                         class="h-9 w-32 rounded-xl text-right"
                                                     />
                                                     <Button

@@ -28,11 +28,10 @@ class RecurringEntryOccurrenceResource extends JsonResource
         $canUpdatePendingAmount = in_array($this->status, [
             RecurringOccurrenceStatusEnum::PENDING,
             RecurringOccurrenceStatusEnum::GENERATED,
-        ], true);
+        ], true) || ($this->status === RecurringOccurrenceStatusEnum::COMPLETED && $this->payment_actual_amount !== null && $this->converted_transaction_id === null);
         $canUpdateConvertedAmount = in_array($this->status, [RecurringOccurrenceStatusEnum::PENDING, RecurringOccurrenceStatusEnum::GENERATED, RecurringOccurrenceStatusEnum::COMPLETED], true)
             && $this->convertedTransaction !== null
-            && $this->convertedTransaction->recurring_entry_occurrence_id === $this->id
-            && $this->convertedTransaction->refundTransaction === null;
+            && $this->convertedTransaction->recurring_entry_occurrence_id === $this->id;
         $canUpdateOccurrence = $canEdit
             && $this->matched_transaction_id === null
             && $this->converted_transaction_id === null

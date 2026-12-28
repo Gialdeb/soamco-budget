@@ -529,6 +529,29 @@ test('correcting an already refunded variable payment is rejected without alteri
         ->and(Transaction::count())->toBe(2);
 });
 
+test('a fully refunded automatic charge can have its variable obligation confirmed at zero without changing accounting', function () {
+    $occurrence = paymentVerificationOccurrence();
+    $entry = $occurrence->recurringEntry;
+    $entry->update(['is_amount_variable' => true]);
+    $occurrence->update(['expected_amount' => 10]);
+    $transaction = app(RecurringEntryPostingService::class)->post($occurrence, $entry->user, ['automatic_posting' => true]);
+    $refund = app(TransactionRefundService::class)->refund($transaction);
+    $original = $transaction->fresh()->getAttributes();
+    $refundAttributes = $refund->fresh()->getAttributes();
+    $route = route('recurring-entries.occurrences.amount.update', [$entry->uuid, $occurrence->uuid]);
+
+    $this->actingAs($entry->user)->patch($route, ['amount' => 0])->assertSessionHasNoErrors();
+    $this->patch($route, ['amount' => 0])->assertSessionHasNoErrors();
+
+    expect($occurrence->fresh()->payment_actual_amount)->toBe('0.00')
+        ->and($occurrence->fresh()->remainingPaymentCents())->toBe(0)
+        ->and($occurrence->fresh()->status->value)->toBe('completed')
+        ->and($transaction->fresh()->getAttributes())->toBe($original)
+        ->and($refund->fresh()->getAttributes())->toBe($refundAttributes)
+        ->and($entry->account->fresh()->current_balance)->toBe('1000.00')
+        ->and(Transaction::count())->toBe(2);
+});
+
 test('an early variable payment stays on its future occurrence and is not generated again when due', function () {
     $occurrence = paymentVerificationOccurrence();
     $entry = $occurrence->recurringEntry;

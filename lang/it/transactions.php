@@ -133,6 +133,7 @@ return [
         'recurring_occurrence_amount_required' => 'Inserisci l’importo effettivo della ricorrenza.',
         'recurring_occurrence_amount_invalid' => 'L’importo effettivo deve essere un numero valido.',
         'recurring_occurrence_amount_positive' => 'L’importo effettivo deve essere maggiore di zero.',
+        'recurring_occurrence_amount_nonnegative' => 'L’importo effettivo non può essere negativo.',
         'recurring_occurrence_amount_too_large' => 'L’importo effettivo supera il limite consentito.',
         'recurring_occurrence_amount_decimals' => 'L’importo effettivo può avere al massimo due decimali.',
         'recurring_occurrence_amount_fixed' => 'L’importo di questa ricorrenza è fisso e non può essere modificato dalla singola scadenza.',
