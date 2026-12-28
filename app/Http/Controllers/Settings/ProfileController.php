@@ -15,6 +15,8 @@ use App\Models\DeviceToken;
 use App\Models\NotificationTopic;
 use App\Models\User;
 use App\Models\UserNotificationPreference;
+use App\Services\Accounts\DeleteUserAccountService;
+use App\Services\Accounts\UpdateUserProfileService;
 use App\Services\Auth\ActiveSessionService;
 use App\Services\Billing\ProfileSupportSummaryService;
 use App\Services\Communication\CommunicationPreferenceCatalog;
@@ -26,16 +28,13 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
-use Spatie\Permission\Models\Role;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProfileController extends Controller
@@ -147,33 +146,14 @@ class ProfileController extends Controller
     /**
      * Update the user's profile information.
      */
-    public function update(ProfileUpdateRequest $request): RedirectResponse
+    public function update(ProfileUpdateRequest $request, UpdateUserProfileService $profiles): RedirectResponse
     {
-        /** @var User $user */
-        $user = $request->user();
-        $validated = $request->validated();
-
-        $user->fill(Arr::only($validated, [
-            'name',
-            'surname',
-            'email',
-            'format_locale',
-            'number_thousands_separator',
-            'number_decimal_separator',
-            'date_format',
-        ]));
-
-        if ($user->isDirty('email')) {
-            $user->email_verified_at = null;
-        }
-
-        $user->save();
-
-        if ($request->boolean('avatar_remove')) {
-            $user->removeAvatar();
-        } elseif ($request->hasFile('avatar_image')) {
-            $user->replaceAvatar($request->file('avatar_image'));
-        }
+        $profiles->update(
+            $request->user(),
+            $request->validated(),
+            $request->file('avatar_image'),
+            $request->boolean('avatar_remove'),
+        );
 
         return to_route('profile.edit');
     }
@@ -478,18 +458,9 @@ class ProfileController extends Controller
     /**
      * Delete the user's profile.
      */
-    public function destroy(ProfileDeleteRequest $request): RedirectResponse
+    public function destroy(ProfileDeleteRequest $request, DeleteUserAccountService $accounts): RedirectResponse
     {
-        $user = $request->user();
-
-        DB::transaction(function () use ($user): void {
-            Role::query()->where('name', 'admin')->where('guard_name', 'web')->lockForUpdate()->first();
-            $user = User::query()->lockForUpdate()->findOrFail($user->id);
-            if ($user->hasRole('admin') && User::role('admin')->count() <= 1) {
-                throw ValidationException::withMessages(['password' => __('admin_invitation.last_admin')]);
-            }
-            $user->delete();
-        }, 3);
+        $accounts->delete($request->user());
 
         Auth::logout();
 

@@ -60,9 +60,13 @@ class ActiveSessionService
         });
     }
 
-    public function revokeOtherUserSessions(User $user, string $currentSessionId): int
+    /**
+     * Also signs out the mobile app, except the token given to keep.
+     */
+    public function revokeOtherUserSessions(User $user, string $currentSessionId, ?int $keepTokenId = null): int
     {
-        return DB::transaction(function () use ($user, $currentSessionId): int {
+        return DB::transaction(function () use ($user, $currentSessionId, $keepTokenId): int {
+            $user->tokens()->when($keepTokenId, fn ($query) => $query->whereKeyNot($keepTokenId))->delete();
             $deleted = DB::table('sessions')->where('user_id', $user->id)->where('id', '!=', $currentSessionId)->delete();
             $user->forceFill(['remember_token' => Str::random(60)])->save();
 
