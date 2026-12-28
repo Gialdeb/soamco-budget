@@ -7,6 +7,19 @@ use App\Http\Controllers\Api\V1\FeatureController;
 use App\Http\Controllers\Api\V1\PasswordCodeController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\SessionController;
+use App\Http\Controllers\Api\V1\Shared\BankController;
+use App\Http\Controllers\Api\V1\Shared\BrandCatalogController;
+use App\Http\Controllers\Api\V1\Shared\MoveTrackedItemMovementsController;
+use App\Http\Controllers\Api\V1\Shared\ProfileSettingsController;
+use App\Http\Controllers\Api\V1\Shared\TrackedItemLogoController;
+use App\Http\Controllers\Api\V1\Shared\TransactionTemplateController;
+use App\Http\Controllers\Api\V1\Shared\UserCurrencyController;
+use App\Http\Controllers\Api\V1\Shared\UserYearController;
+use App\Http\Controllers\Api\V1\TwoFactorController;
+use App\Http\Controllers\Settings\AccountController;
+use App\Http\Controllers\Settings\CategoryController;
+use App\Http\Controllers\Settings\TrackedItemController;
+use App\Http\Middleware\AnswerWebActionsAsApi;
 use App\Http\Middleware\SetApplicationLocaleMiddleware;
 use Illuminate\Support\Facades\Route;
 
@@ -43,9 +56,80 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::delete('sessions/web/{sessionId}', [SessionController::class, 'destroyWeb'])->name('sessions.web.destroy');
         Route::delete('sessions/app/{tokenId}', [SessionController::class, 'destroyApp'])->whereNumber('tokenId')->name('sessions.app.destroy');
 
+        // Preferences and invitations, open to unverified accounts like the profile.
+        Route::middleware(AnswerWebActionsAsApi::class)->group(function (): void {
+            Route::get('preferences', [ProfileSettingsController::class, 'preferences'])->name('preferences.show');
+            Route::patch('preferences/locale', [ProfileSettingsController::class, 'updateLocale'])->name('preferences.locale');
+            Route::get('preferences/notifications', [ProfileSettingsController::class, 'notificationPreferences'])->name('preferences.notifications.show');
+            Route::patch('preferences/notifications', [ProfileSettingsController::class, 'updateNotificationPreferences'])->name('preferences.notifications.update');
+        });
+
         // Financial data needs a verified email, as on the web.
         Route::middleware('verified')->group(function (): void {
             Route::get('dashboard', [DashboardController::class, 'show'])->name('dashboard');
+
+            Route::prefix('two-factor')->name('two-factor-settings.')->middleware('throttle:10,1,api-two-factor-settings')->group(function (): void {
+                Route::post('/', [TwoFactorController::class, 'store'])->name('store');
+                Route::post('confirm', [TwoFactorController::class, 'confirm'])->name('confirm');
+                Route::post('recovery-codes', [TwoFactorController::class, 'recoveryCodes'])->name('recovery-codes');
+                Route::delete('/', [TwoFactorController::class, 'destroy'])->name('destroy');
+            });
+            // Management: the very same actions, requests and rules as the web settings.
+            Route::middleware([AnswerWebActionsAsApi::class, 'role:admin|user'])->group(function (): void {
+                Route::get('years', [UserYearController::class, 'index'])->name('years.index');
+                Route::post('years', [UserYearController::class, 'store'])->name('years.store');
+                Route::patch('years/{userYear:uuid}', [UserYearController::class, 'update'])->whereUuid('userYear')->name('years.update');
+                Route::patch('years/{userYear:uuid}/activate', [UserYearController::class, 'activate'])->whereUuid('userYear')->name('years.activate');
+                Route::delete('years/{userYear:uuid}', [UserYearController::class, 'destroy'])->whereUuid('userYear')->name('years.destroy');
+                Route::patch('profile/currency', [UserCurrencyController::class, 'update'])->name('profile.currency');
+
+                Route::prefix('banks')->name('banks.')->group(function (): void {
+                    Route::get('/', [BankController::class, 'index'])->name('index');
+                    Route::post('/', [BankController::class, 'store'])->name('store');
+                    Route::patch('{userBank:uuid}', [BankController::class, 'update'])->whereUuid('userBank')->name('update');
+                    Route::patch('{userBank:uuid}/toggle-active', [BankController::class, 'toggleActive'])->whereUuid('userBank')->name('toggle-active');
+                    Route::delete('{userBank:uuid}', [BankController::class, 'destroy'])->whereUuid('userBank')->name('destroy');
+                });
+
+                Route::prefix('quick-actions')->name('quick-actions.')->group(function (): void {
+                    Route::get('/', [TransactionTemplateController::class, 'index'])->name('index');
+                    Route::get('active', [TransactionTemplateController::class, 'active'])->name('active');
+                    Route::post('/', [TransactionTemplateController::class, 'store'])->name('store');
+                    Route::patch('reorder', [TransactionTemplateController::class, 'reorder'])->name('reorder');
+                    Route::patch('{transactionTemplate:uuid}', [TransactionTemplateController::class, 'update'])->whereUuid('transactionTemplate')->name('update');
+                    Route::patch('{transactionTemplate:uuid}/toggle-active', [TransactionTemplateController::class, 'toggleActive'])->whereUuid('transactionTemplate')->name('toggle-active');
+                    Route::delete('{transactionTemplate:uuid}', [TransactionTemplateController::class, 'destroy'])->whereUuid('transactionTemplate')->name('destroy');
+                });
+
+                Route::get('accounts', [AccountController::class, 'index'])->name('accounts.index');
+                Route::post('accounts', [AccountController::class, 'store'])->name('accounts.store');
+                Route::patch('accounts/reorder', [AccountController::class, 'reorder'])->name('accounts.reorder');
+                Route::patch('accounts/{account:uuid}/set-default', [AccountController::class, 'setDefault'])->whereUuid('account')->name('accounts.set-default');
+                Route::patch('accounts/{account:uuid}', [AccountController::class, 'update'])->whereUuid('account')->name('accounts.update');
+                Route::patch('accounts/{account:uuid}/toggle-active', [AccountController::class, 'toggleActive'])->whereUuid('account')->name('accounts.toggle-active');
+                Route::delete('accounts/{account:uuid}', [AccountController::class, 'destroy'])->whereUuid('account')->name('accounts.destroy');
+                Route::get('categories', [CategoryController::class, 'index'])->name('categories.index');
+                Route::post('categories', [CategoryController::class, 'store'])->name('categories.store');
+                Route::patch('categories/reorder', [CategoryController::class, 'reorder'])->name('categories.reorder');
+                Route::patch('categories/{category:uuid}', [CategoryController::class, 'update'])->whereUuid('category')->name('categories.update');
+                Route::patch('categories/{category:uuid}/toggle-active', [CategoryController::class, 'toggleActive'])->whereUuid('category')->name('categories.toggle-active');
+                Route::delete('categories/{category:uuid}', [CategoryController::class, 'destroy'])->whereUuid('category')->name('categories.destroy');
+                Route::get('tracked-items', [TrackedItemController::class, 'index'])->name('tracked-items.index');
+                Route::post('tracked-items', [TrackedItemController::class, 'store'])->name('tracked-items.store');
+                Route::patch('tracked-items/{trackedItem:uuid}', [TrackedItemController::class, 'update'])->whereUuid('trackedItem')->name('tracked-items.update');
+                Route::patch('tracked-items/{trackedItem:uuid}/toggle-active', [TrackedItemController::class, 'toggleActive'])->whereUuid('trackedItem')->name('tracked-items.toggle-active');
+                Route::delete('tracked-items/{trackedItem:uuid}', [TrackedItemController::class, 'destroy'])->whereUuid('trackedItem')->name('tracked-items.destroy');
+
+                Route::prefix('tracked-items/movements')->name('tracked-items.movements.')->group(function (): void {
+                    Route::get('options', [MoveTrackedItemMovementsController::class, 'options'])->name('options');
+                    Route::get('preview', [MoveTrackedItemMovementsController::class, 'preview'])->name('preview');
+                    Route::get('history', [MoveTrackedItemMovementsController::class, 'history'])->name('history');
+                    Route::post('/', [MoveTrackedItemMovementsController::class, 'store'])->name('store');
+                    Route::post('{uuid}/restore', [MoveTrackedItemMovementsController::class, 'restore'])->whereUuid('uuid')->name('restore');
+                });
+                Route::get('brands', [BrandCatalogController::class, 'index'])->middleware('throttle:60,1,api-brands')->name('brands.index');
+                Route::get('tracked-item-logos/{websiteIdentity:uuid}', [TrackedItemLogoController::class, 'show'])->whereUuid('websiteIdentity')->name('tracked-item-logos.show');
+            });
         });
     });
 });
