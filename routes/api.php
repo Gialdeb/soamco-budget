@@ -7,18 +7,21 @@ use App\Http\Controllers\Api\V1\FeatureController;
 use App\Http\Controllers\Api\V1\PasswordCodeController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\SessionController;
+use App\Http\Controllers\Api\V1\Shared\AccountController;
 use App\Http\Controllers\Api\V1\Shared\BankController;
 use App\Http\Controllers\Api\V1\Shared\BrandCatalogController;
+use App\Http\Controllers\Api\V1\Shared\CategoryController;
+use App\Http\Controllers\Api\V1\Shared\EntrySearchController;
+use App\Http\Controllers\Api\V1\Shared\ImportController;
 use App\Http\Controllers\Api\V1\Shared\MoveTrackedItemMovementsController;
 use App\Http\Controllers\Api\V1\Shared\ProfileSettingsController;
+use App\Http\Controllers\Api\V1\Shared\TrackedItemController;
 use App\Http\Controllers\Api\V1\Shared\TrackedItemLogoController;
+use App\Http\Controllers\Api\V1\Shared\TransactionsController;
 use App\Http\Controllers\Api\V1\Shared\TransactionTemplateController;
 use App\Http\Controllers\Api\V1\Shared\UserCurrencyController;
 use App\Http\Controllers\Api\V1\Shared\UserYearController;
 use App\Http\Controllers\Api\V1\TwoFactorController;
-use App\Http\Controllers\Settings\AccountController;
-use App\Http\Controllers\Settings\CategoryController;
-use App\Http\Controllers\Settings\TrackedItemController;
 use App\Http\Middleware\AnswerWebActionsAsApi;
 use App\Http\Middleware\SetApplicationLocaleMiddleware;
 use Illuminate\Support\Facades\Route;
@@ -74,7 +77,8 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::post('recovery-codes', [TwoFactorController::class, 'recoveryCodes'])->name('recovery-codes');
                 Route::delete('/', [TwoFactorController::class, 'destroy'])->name('destroy');
             });
-            // Management: the very same actions, requests and rules as the web settings.
+
+            // The very same actions, requests and rules as the web pages.
             Route::middleware([AnswerWebActionsAsApi::class, 'role:admin|user'])->group(function (): void {
                 Route::get('years', [UserYearController::class, 'index'])->name('years.index');
                 Route::post('years', [UserYearController::class, 'store'])->name('years.store');
@@ -129,6 +133,40 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 });
                 Route::get('brands', [BrandCatalogController::class, 'index'])->middleware('throttle:60,1,api-brands')->name('brands.index');
                 Route::get('tracked-item-logos/{websiteIdentity:uuid}', [TrackedItemLogoController::class, 'show'])->whereUuid('websiteIdentity')->name('tracked-item-logos.show');
+
+                Route::get('entry-search', [EntrySearchController::class, 'index'])->name('entry-search');
+
+                Route::get('transactions', [TransactionsController::class, 'index'])->name('transactions.index');
+                Route::post('transactions/tracked-items', [TransactionsController::class, 'storeTrackedItemOption'])->name('transactions.tracked-items.store');
+                Route::prefix('transactions/{year}/{month}')->name('transactions.')
+                    ->where(['year' => '[1-9][0-9]{0,3}', 'month' => '0?[1-9]|1[0-2]'])
+                    ->group(function (): void {
+                        Route::get('/', [TransactionsController::class, 'show'])->name('show');
+                        Route::post('/', [TransactionsController::class, 'store'])->name('store');
+                        Route::post('balance-adjustment-preview', [TransactionsController::class, 'previewBalanceAdjustment'])->name('balance-adjustment-preview');
+                        Route::post('exchange-preview', [TransactionsController::class, 'previewExchangeSnapshot'])->name('exchange-preview');
+                        Route::patch('{transaction:uuid}', [TransactionsController::class, 'update'])->whereUuid('transaction')->name('update');
+                        Route::post('{transaction:uuid}/refund', [TransactionsController::class, 'refund'])->whereUuid('transaction')->name('refund');
+                        Route::delete('{transaction:uuid}/refund', [TransactionsController::class, 'undoRefund'])->whereUuid('transaction')->name('undo-refund');
+                        Route::delete('{transaction:uuid}', [TransactionsController::class, 'destroy'])->whereUuid('transaction')->name('destroy');
+                        Route::patch('{transactionUuid}/restore', [TransactionsController::class, 'restore'])->whereUuid('transactionUuid')->name('restore');
+                        Route::delete('{transactionUuid}/force', [TransactionsController::class, 'forceDestroy'])->whereUuid('transactionUuid')->name('force-destroy');
+                    });
+
+                Route::prefix('imports')->name('imports.')->middleware('feature.imports')->group(function (): void {
+                    Route::get('/', [ImportController::class, 'index'])->name('index');
+                    Route::post('/', [ImportController::class, 'store'])->name('store');
+                    Route::get('template/xlsx', [ImportController::class, 'downloadTemplate'])->name('template');
+                    Route::get('{import:uuid}', [ImportController::class, 'show'])->withTrashed()->whereUuid('import')->name('show');
+                    Route::delete('{import:uuid}', [ImportController::class, 'destroy'])->whereUuid('import')->name('destroy');
+                    Route::post('{import:uuid}/archive', [ImportController::class, 'archive'])->whereUuid('import')->name('archive');
+                    Route::post('{import}/restore', [ImportController::class, 'restore'])->whereUuid('import')->name('restore');
+                    Route::post('{import:uuid}/import-ready', [ImportController::class, 'importReady'])->whereUuid('import')->name('import-ready');
+                    Route::post('{import:uuid}/rollback', [ImportController::class, 'rollback'])->whereUuid('import')->name('rollback');
+                    Route::patch('{import:uuid}/rows/{row:uuid}/review', [ImportController::class, 'updateRowReview'])->whereUuid(['import', 'row'])->name('rows.update-review');
+                    Route::post('{import:uuid}/rows/{row:uuid}/skip', [ImportController::class, 'skipRow'])->whereUuid(['import', 'row'])->name('rows.skip');
+                    Route::post('{import:uuid}/rows/{row:uuid}/approve-duplicate', [ImportController::class, 'approveDuplicateRow'])->whereUuid(['import', 'row'])->name('rows.approve-duplicate');
+                });
             });
         });
     });
