@@ -352,10 +352,6 @@ class HandleInertiaRequests extends Middleware
      */
     protected function sharedContextualHelp(Request $request): ?array
     {
-        if ($request->routeIs('admin.*')) {
-            return null;
-        }
-
         return app(CurrentContextualHelpResolver::class)->resolvePayloadForRequest($request);
     }
 

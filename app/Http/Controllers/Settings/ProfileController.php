@@ -47,14 +47,6 @@ class ProfileController extends Controller
     ) {}
 
     /**
-     * Show the mobile settings launcher entry point.
-     */
-    public function index(Request $request): Response
-    {
-        return $this->edit($request);
-    }
-
-    /**
      * Show the user's profile settings page.
      */
     public function edit(Request $request): Response
@@ -213,11 +205,8 @@ class ProfileController extends Controller
         $categories = $this->configurableCategories()->get()->keyBy('uuid');
 
         foreach ($request->validated('categories', []) as $categoryPreference) {
+            /** @var CommunicationCategory $category */
             $category = $categories->get($categoryPreference['uuid']);
-
-            if (! $category instanceof CommunicationCategory) {
-                continue;
-            }
 
             $topicKey = $this->preferenceCatalog->topicKeyForCategory($category->key);
             $topic = NotificationTopic::query()->where('key', $topicKey)->first();

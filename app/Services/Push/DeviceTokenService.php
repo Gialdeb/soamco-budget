@@ -4,7 +4,7 @@ namespace App\Services\Push;
 
 use App\Models\DeviceToken;
 use App\Models\User;
-use Illuminate\Support\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -248,7 +248,7 @@ class DeviceTokenService
             ->first();
     }
 
-    public function touch(string $token, ?Carbon $seenAt = null): ?DeviceToken
+    public function touch(string $token, ?CarbonInterface $seenAt = null): ?DeviceToken
     {
         $deviceToken = DeviceToken::query()->where('token', $token)->first();
 

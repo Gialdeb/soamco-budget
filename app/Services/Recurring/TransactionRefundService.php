@@ -6,6 +6,7 @@ use App\Enums\TransactionDirectionEnum;
 use App\Enums\TransactionKindEnum;
 use App\Enums\TransactionSourceTypeEnum;
 use App\Enums\TransactionStatusEnum;
+use App\Models\RecurringEntryOccurrence;
 use App\Models\Transaction;
 use App\Services\Transactions\TransactionExchangeSnapshotService;
 use App\Services\Transactions\TransactionMutationService;
@@ -48,7 +49,7 @@ class TransactionRefundService
             ]);
         }
 
-        if ($transaction->recurringOccurrence !== null && ! $this->isLatestConvertedOccurrence($transaction)) {
+        if ($transaction->recurringOccurrence !== null && ! $this->isLatestConvertedOccurrence($transaction->recurringOccurrence)) {
             throw ValidationException::withMessages([
                 'transaction' => __('transactions.validation.recurring_refund_only_latest_occurrence'),
             ]);
@@ -137,14 +138,8 @@ class TransactionRefundService
         });
     }
 
-    protected function isLatestConvertedOccurrence(Transaction $transaction): bool
+    protected function isLatestConvertedOccurrence(RecurringEntryOccurrence $occurrence): bool
     {
-        $occurrence = $transaction->recurringOccurrence;
-
-        if ($occurrence === null) {
-            return true;
-        }
-
         $latestConvertedOccurrenceId = $occurrence->newQuery()->withHistoricalPlan()
             ->where('recurring_entry_id', $occurrence->recurring_entry_id)
             ->whereNotNull('converted_transaction_id')

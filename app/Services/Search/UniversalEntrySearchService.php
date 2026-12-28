@@ -210,7 +210,7 @@ class UniversalEntrySearchService
         return [
             'q' => trim((string) ($filters['q'] ?? '')),
             'scope' => in_array(($filters['scope'] ?? 'all'), ['all', 'transactions', 'recurring'], true)
-                ? (string) $filters['scope']
+                ? (string) ($filters['scope'] ?? 'all')
                 : 'all',
             'across_months' => (bool) ($filters['across_months'] ?? false),
             'current_year' => isset($filters['current_year']) ? (int) $filters['current_year'] : now()->year,
@@ -262,7 +262,7 @@ class UniversalEntrySearchService
         $start = CarbonImmutable::create($filters['current_year'], $filters['current_month'], 1)->startOfMonth();
         $end = $start->endOfMonth();
 
-        $query->whereBetween('transaction_date', [$start->toDateString(), $end->toDateString()]);
+        $query->whereDate('transaction_date', '>=', $start->toDateString())->whereDate('transaction_date', '<=', $end->toDateString());
     }
 
     /**
@@ -279,11 +279,11 @@ class UniversalEntrySearchService
 
         $query->where(function (Builder $monthQuery) use ($start, $end): void {
             $monthQuery
-                ->whereBetween('next_occurrence_date', [$start->toDateString(), $end->toDateString()])
+                ->whereDate('next_occurrence_date', '>=', $start->toDateString())->whereDate('next_occurrence_date', '<=', $end->toDateString())
                 ->orWhere(function (Builder $fallbackQuery) use ($start, $end): void {
                     $fallbackQuery
                         ->whereNull('next_occurrence_date')
-                        ->whereBetween('start_date', [$start->toDateString(), $end->toDateString()]);
+                        ->whereDate('start_date', '>=', $start->toDateString())->whereDate('start_date', '<=', $end->toDateString());
                 });
         });
     }
@@ -354,11 +354,11 @@ class UniversalEntrySearchService
         }
 
         if ($filters['amount_min'] !== null) {
-            $query->whereRaw('COALESCE(expected_amount, total_amount, 0) >= ?', [$filters['amount_min']]);
+            $query->whereRaw('COALESCE(expected_amount, total_amount, 0) >= CAST(? AS DECIMAL(15,2))', [$filters['amount_min']]);
         }
 
         if ($filters['amount_max'] !== null) {
-            $query->whereRaw('COALESCE(expected_amount, total_amount, 0) <= ?', [$filters['amount_max']]);
+            $query->whereRaw('COALESCE(expected_amount, total_amount, 0) <= CAST(? AS DECIMAL(15,2))', [$filters['amount_max']]);
         }
 
         if ($filters['with_notes']) {

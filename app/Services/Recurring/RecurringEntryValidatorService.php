@@ -114,9 +114,8 @@ class RecurringEntryValidatorService
         }
 
         if ($normalized['end_mode'] !== RecurringEndModeEnum::AFTER_OCCURRENCES->value) {
-            $normalized['occurrences_limit'] = $normalized['entry_type'] === RecurringEntryTypeEnum::INSTALLMENT->value
-                ? $normalized['installments_count']
-                : null;
+            // Installment plans always end after occurrences, so they never reach this branch.
+            $normalized['occurrences_limit'] = null;
         }
 
         $normalized['currency'] = $normalized['currency'] !== ''

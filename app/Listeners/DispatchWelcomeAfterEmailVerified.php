@@ -53,9 +53,7 @@ class DispatchWelcomeAfterEmailVerified
             return false;
         }
 
-        $verifiedAt = $user->email_verified_at instanceof Carbon
-            ? $user->email_verified_at
-            : Carbon::parse($user->email_verified_at);
+        $verifiedAt = Carbon::parse($user->email_verified_at);
 
         return OutboundMessage::query()
             ->whereHas('category', fn ($query) => $query->where('key', 'user.welcome_after_verification'))
@@ -63,7 +61,7 @@ class DispatchWelcomeAfterEmailVerified
             ->where('recipient_id', $user->getKey())
             ->where('context_type', $user->getMorphClass())
             ->where('context_id', $user->getKey())
-            ->where('created_at', '>=', $verifiedAt->copy()->subMinute())
+            ->where('created_at', '>=', $verifiedAt->subMinute())
             ->exists();
     }
 }

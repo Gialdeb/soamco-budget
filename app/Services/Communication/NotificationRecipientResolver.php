@@ -6,7 +6,6 @@ use App\Enums\NotificationAudienceEnum;
 use App\Models\NotificationTopic;
 use App\Models\User;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Schema;
 
 class NotificationRecipientResolver
 {
@@ -45,19 +44,7 @@ class NotificationRecipientResolver
      */
     protected function resolveAdminRecipients(): Collection
     {
-        $sampleUser = new User;
-
-        if (method_exists($sampleUser, 'hasRole')) {
-            return User::role('admin')->get();
-        }
-
-        if (Schema::hasColumn('users', 'is_admin')) {
-            return User::query()
-                ->where('is_admin', true)
-                ->get();
-        }
-
-        return collect();
+        return User::role('admin')->get();
     }
 
     /**

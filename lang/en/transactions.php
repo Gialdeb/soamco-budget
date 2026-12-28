@@ -191,6 +191,14 @@ return [
             'converted' => 'Converted',
             'cancelled' => 'Cancelled',
         ],
+        'recurrence_frequency' => [
+            'daily' => 'Daily',
+            'weekly' => 'Weekly',
+            'monthly' => 'Monthly',
+            'quarterly' => 'Quarterly',
+            'yearly' => 'Yearly',
+            'custom' => 'Custom',
+        ],
         'rule_field' => [
             'bank_description_raw' => 'Original bank description',
             'bank_description_clean' => 'Clean bank description',

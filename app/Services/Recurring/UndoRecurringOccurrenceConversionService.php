@@ -25,7 +25,7 @@ class UndoRecurringOccurrenceConversionService
                 $occurrence = RecurringEntryOccurrence::query()->lockForUpdate()->findOrFail($occurrence->id);
                 $occurrence->recurringEntry->ensureComponentIsMutable();
                 $occurrence->sharedExpenseLedgerEntry()->firstOrFail()->delete();
-                $this->refreshEntryState($occurrence->recurringEntry, ($occurrence->due_date ?? $occurrence->expected_date)?->toDateString());
+                $this->refreshEntryState($occurrence->recurringEntry, ($occurrence->due_date ?? $occurrence->expected_date)->toDateString());
 
                 return $occurrence->fresh();
             });
@@ -61,7 +61,7 @@ class UndoRecurringOccurrenceConversionService
         ]);
     }
 
-    protected function refreshEntryState(RecurringEntry $entry, ?string $occurrenceDate): void
+    protected function refreshEntryState(RecurringEntry $entry, string $occurrenceDate): void
     {
         if ($entry->status === RecurringEntryStatusEnum::COMPLETED) {
             $entry->forceFill([
@@ -69,10 +69,6 @@ class UndoRecurringOccurrenceConversionService
                     ? RecurringEntryStatusEnum::ACTIVE
                     : RecurringEntryStatusEnum::PAUSED,
             ])->save();
-        }
-
-        if ($occurrenceDate === null) {
-            return;
         }
 
         if ($entry->next_occurrence_date === null || $occurrenceDate < $entry->next_occurrence_date->toDateString()) {

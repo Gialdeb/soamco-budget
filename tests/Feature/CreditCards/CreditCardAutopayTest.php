@@ -21,6 +21,7 @@ use App\Models\UserYear;
 use App\Notifications\CreditCardAutopayCompletedNotification;
 use App\Services\Automation\AutomationPipelineRunner;
 use App\Services\Categories\CategoryFoundationService;
+use App\Services\Communication\CommunicationService;
 use App\Services\CreditCards\CreditCardAutopayService;
 use App\Services\Dashboard\DashboardService;
 use App\Services\Dashboard\MonthlyTransactionSheetService;
@@ -32,7 +33,9 @@ use Database\Seeders\CommunicationTemplateSeeder;
 use Database\Seeders\NotificationTopicSeeder;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia;
 use Spatie\Permission\Models\Role;
 
@@ -951,6 +954,40 @@ it('reports a real autopay execution error coherently in the automation run payl
         ->and(data_get($run->result, 'account_results.0.detail'))->toContain('Impossibile creare il regolamento tecnico');
 });
 
+it('realigns a processed cycle when a transfer into the card is recorded or edited', function () {
+    $context = creditCardContext();
+
+    storeCreditCardTransaction($this, $context, 2026, 1, 13, CategoryGroupTypeEnum::EXPENSE->value, $context['expenseCategory'], 125, 'Spesa gennaio');
+    app(CreditCardAutopayService::class)->runAutomationPipeline(CarbonImmutable::parse('2026-02-16'));
+
+    $payload = fn (int $amount): array => [
+        'transaction_day' => 14,
+        'type_key' => 'transfer',
+        'account_uuid' => $context['paymentAccount']->uuid,
+        'destination_account_uuid' => $context['creditCardAccount']->uuid,
+        'amount' => $amount,
+        'description' => 'Rientro carta',
+    ];
+    $charged = fn (): float => (float) CreditCardCycleCharge::query()->sole()->paymentTransaction()->sole()->amount;
+
+    $this->actingAs($context['user'])
+        ->post(route('transactions.store', ['year' => 2026, 'month' => 1]), $payload(100))
+        ->assertSessionHasNoErrors();
+
+    expect($charged())->toBe(25.0);
+
+    $transfer = Transaction::query()
+        ->where('account_id', $context['paymentAccount']->id)
+        ->where('description', 'Rientro carta')
+        ->sole();
+
+    $this->actingAs($context['user'])
+        ->patch(route('transactions.update', ['year' => 2026, 'month' => 1, 'transaction' => $transfer->uuid]), $payload(50))
+        ->assertSessionHasNoErrors();
+
+    expect($charged())->toBe(75.0);
+});
+
 function creditCardContext(
     float $creditLimit = 1000,
     int $statementClosingDay = 15,
@@ -1097,3 +1134,94 @@ function adminUser(): User
 
     return $admin;
 }
+
+/** @param array<string, mixed> $settings */
+function g5ConfigureCard(array $context, array $settings): Account
+{
+    $card = $context['creditCardAccount'];
+    $card->update(['settings' => [...$card->settings, ...$settings]]);
+
+    return $card->fresh();
+}
+
+it('reports why a card has no due cycle', function (array $settings, string $status, ?string $detailKey) {
+    $context = creditCardContext();
+    g5ConfigureCard($context, $settings);
+
+    $service = app(CreditCardAutopayService::class);
+    $result = $service->runAutomationPipeline(CarbonImmutable::parse('2026-02-16'));
+
+    expect(data_get($result, 'account_results.0.status'))->toBe($status)
+        ->and(data_get($result, 'account_results.0.detail'))->toBe(__('transactions.credit_card.autopay.reporting.'.$detailKey))
+        ->and($service->resolveDueCycleForDate($context['creditCardAccount']->fresh(), CarbonImmutable::parse('2026-02-16')))->toBeNull();
+})->with([
+    'autopay off' => [['auto_pay' => false], 'autopay_disabled', 'autopay_disabled'],
+    'missing payment day' => [['payment_day' => null], 'configuration_error', 'configuration_missing'],
+]);
+
+it('rejects cycle resolution for accounts that are not configured cards', function () {
+    $context = creditCardContext();
+    $service = app(CreditCardAutopayService::class);
+    $date = CarbonImmutable::parse('2026-02-16');
+
+    expect($service->resolveDueCycleForDate($context['paymentAccount'], $date))->toBeNull()
+        ->and($service->resolveCycleForTransactionDate($context['paymentAccount'], $date))->toBeNull()
+        ->and($service->resolveCycleForTransactionDate(g5ConfigureCard($context, ['statement_closing_day' => null]), $date))->toBeNull();
+});
+
+it('pays in the following month when the payment day precedes the closing day', function () {
+    $context = creditCardContext(statementClosingDay: 20, paymentDay: 5);
+    $service = app(CreditCardAutopayService::class);
+
+    $forTransaction = $service->resolveCycleForTransactionDate($context['creditCardAccount'], CarbonImmutable::parse('2026-01-10'));
+    $due = $service->resolveDueCycleForDate($context['creditCardAccount'], CarbonImmutable::parse('2026-02-05'));
+
+    expect($forTransaction['cycle_end_date']->toDateString())->toBe('2026-01-20')
+        ->and($forTransaction['payment_due_date']->toDateString())->toBe('2026-02-05')
+        ->and($due['cycle_start_date']->toDateString())->toBe('2025-12-21')
+        ->and($due['cycle_end_date']->toDateString())->toBe('2026-01-20');
+});
+
+it('reports an unavailable linked payment account as a configuration error', function (bool $unlinked) {
+    $context = creditCardContext();
+    $context['paymentAccount']->update(['is_active' => false]);
+    $service = app(CreditCardAutopayService::class);
+    $date = CarbonImmutable::parse('2026-02-16');
+
+    if ($unlinked) {
+        $cycle = $service->resolveDueCycleForDate($context['creditCardAccount'], $date);
+        $card = g5ConfigureCard($context, ['linked_payment_account_id' => null]);
+
+        expect(fn () => $service->processDueCycle($card, $cycle, $date))->toThrow(ValidationException::class);
+    } else {
+        $result = $service->runAutomationPipeline($date);
+
+        expect($result['error_count'])->toBe(1)
+            ->and(data_get($result, 'account_results.0.status'))->toBe('configuration_error')
+            ->and(data_get($result, 'account_results.0.exception_class'))->toBe(ValidationException::class);
+    }
+
+    expect(CreditCardCycleCharge::query()->count())->toBe(0);
+})->with([false, true]);
+
+it('keeps the charge when the completion notice cannot be delivered', function (string $case) {
+    $context = creditCardContext();
+    storeCreditCardTransaction($this, $context, 2026, 1, 20, CategoryGroupTypeEnum::EXPENSE->value, $context['expenseCategory'], 90, 'Spesa');
+
+    if ($case === 'sender fails') {
+        $this->mock(CommunicationService::class)->shouldReceive('send')->once()->andThrow(new RuntimeException('mail down'));
+    } elseif ($case === 'charge vanishes') {
+        CreditCardCycleCharge::created(fn (CreditCardCycleCharge $charge) => DB::table('credit_card_cycle_charges')->where('id', $charge->id)->delete());
+    } else {
+        CreditCardCycleCharge::created(function (CreditCardCycleCharge $charge): void {
+            DB::statement('PRAGMA defer_foreign_keys = ON');
+            DB::table('accounts')->where('id', $charge->credit_card_account_id)->update(['user_id' => 999999]);
+        });
+    }
+
+    $result = app(CreditCardAutopayService::class)->runAutomationPipeline(CarbonImmutable::parse('2026-02-16'));
+
+    expect($result['charged_count'])->toBe(1)
+        ->and($result['notified_count'])->toBe(0)
+        ->and($result['error_count'])->toBe(0);
+})->with(['sender fails', 'charge vanishes', 'card vanishes']);

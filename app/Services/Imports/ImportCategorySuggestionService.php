@@ -110,8 +110,9 @@ class ImportCategorySuggestionService
      */
     protected function suggestMostFrequentCategory(Collection $transactions, string $strategy, int $confidence, ?int $accountId): ?array
     {
-        $categoryId = $transactions
-            ->filter(fn (Transaction $transaction): bool => $transaction->category instanceof Category)
+        $categorized = $transactions
+            ->filter(fn (Transaction $transaction): bool => $transaction->category instanceof Category);
+        $categoryId = $categorized
             ->groupBy('category_id')
             ->sort(function (Collection $left, Collection $right) use ($accountId): int {
                 $leftSameAccountCount = $accountId !== null ? $left->where('account_id', $accountId)->count() : 0;
@@ -126,13 +127,9 @@ class ImportCategorySuggestionService
             return null;
         }
 
-        /** @var Transaction|null $matchedTransaction */
-        $matchedTransaction = $transactions->firstWhere('category_id', $categoryId);
-        $category = $matchedTransaction?->category;
-
-        if (! $category instanceof Category) {
-            return null;
-        }
+        /** @var Transaction $matchedTransaction */
+        $matchedTransaction = $categorized->firstWhere('category_id', $categoryId);
+        $category = $matchedTransaction->category;
 
         return [
             'category_id' => $category->id,
@@ -142,7 +139,7 @@ class ImportCategorySuggestionService
             'source_label' => __('imports.suggestions.sources.historical_transactions'),
             'strategy' => $strategy,
             'confidence' => min(99, max(1, $confidence)),
-            'matched_transaction_id' => $matchedTransaction?->id,
+            'matched_transaction_id' => $matchedTransaction->id,
             'same_account_matches' => $accountId !== null
                 ? $transactions->where('category_id', $categoryId)->where('account_id', $accountId)->count()
                 : 0,

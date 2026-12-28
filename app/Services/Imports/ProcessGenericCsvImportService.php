@@ -191,9 +191,6 @@ class ProcessGenericCsvImportService
                 } elseif ($fingerprint !== null && ($duplicateSignal = $this->duplicateSignal($fingerprint, $sourceAccountId)) !== null) {
                     $status = ImportRowStatusEnum::DUPLICATE_CANDIDATE->value;
                     $normalizedResult['warnings'][] = $this->duplicateWarningMessage($duplicateSignal);
-                } elseif ($fingerprint !== null && $this->alreadyImported($fingerprint, $sourceAccountId)) {
-                    $status = ImportRowStatusEnum::ALREADY_IMPORTED->value;
-                    $normalizedResult['warnings'][] = __('imports.validation.already_imported');
                 }
 
                 if ($fingerprint !== null) {
@@ -514,28 +511,6 @@ class ProcessGenericCsvImportService
             ImportRowStatusEnum::INVALID->value => ImportRowParseStatusEnum::FAILED,
             default => ImportRowParseStatusEnum::PARSED,
         };
-    }
-
-    protected function alreadyImported(string $fingerprint, ?int $accountId): bool
-    {
-        if ($accountId === null) {
-            return false;
-        }
-
-        return ImportRow::query()
-            ->where('fingerprint', $fingerprint)
-            ->where(function ($query) use ($accountId): void {
-                $query
-                    ->where('normalized_payload->account_id', $accountId)
-                    ->orWhereHas('import', function ($importQuery) use ($accountId): void {
-                        $importQuery->where('account_id', $accountId);
-                    });
-            })
-            ->whereIn('status', [
-                ImportRowStatusEnum::IMPORTED->value,
-                ImportRowStatusEnum::ALREADY_IMPORTED->value,
-            ])
-            ->exists();
     }
 
     protected function duplicateSignal(string $fingerprint, ?int $accountId): ?string

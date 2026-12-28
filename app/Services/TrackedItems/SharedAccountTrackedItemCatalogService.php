@@ -62,10 +62,6 @@ class SharedAccountTrackedItemCatalogService
                         return;
                     }
 
-                    if ((int) $sharedTrackedItem->id === (int) $transaction->tracked_item_id) {
-                        return;
-                    }
-
                     $transaction->forceFill([
                         'tracked_item_id' => $sharedTrackedItem->id,
                     ])->save();
@@ -199,11 +195,7 @@ class SharedAccountTrackedItemCatalogService
         TrackedItem $sourceTrackedItem,
         bool $allowMaterialization,
     ): array {
-        $compatibleCategories = $sourceTrackedItem->relationLoaded('compatibleCategories')
-            ? $sourceTrackedItem->compatibleCategories
-            : $sourceTrackedItem->compatibleCategories()->get();
-
-        return $compatibleCategories
+        return $sourceTrackedItem->compatibleCategories
             ->filter(fn (Category $category): bool => $category->is_active)
             ->map(fn (Category $category): ?Category => $allowMaterialization
                 ? $this->sharedAccountCategoryTaxonomyService->findCategoryForAccount($account, $category->id)

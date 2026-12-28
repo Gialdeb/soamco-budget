@@ -31,7 +31,7 @@ class SimpleXlsxReader
 
         $sharedStrings = $this->sharedStrings($sharedStringsXml);
         $dateStyles = $this->dateStyles($stylesXml);
-        $xml = simplexml_load_string($sheetXml);
+        $xml = $this->loadXml($sheetXml);
 
         if ($xml === false) {
             throw new RuntimeException(__('imports.validation.file_unreadable'));
@@ -91,6 +91,19 @@ class SimpleXlsxReader
         ];
     }
 
+    /**
+     * Parse XML without letting libxml warnings escape as exceptions.
+     */
+    protected function loadXml(string $xml): SimpleXMLElement|false
+    {
+        $previous = libxml_use_internal_errors(true);
+        $document = simplexml_load_string($xml);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        return $document;
+    }
+
     protected function sheetPath(ZipArchive $zip, ?string $sheetName): string
     {
         if ($sheetName === null) {
@@ -104,8 +117,8 @@ class SimpleXlsxReader
             return 'xl/worksheets/sheet1.xml';
         }
 
-        $workbook = simplexml_load_string($workbookXml);
-        $relationships = simplexml_load_string($relationshipsXml);
+        $workbook = $this->loadXml($workbookXml);
+        $relationships = $this->loadXml($relationshipsXml);
 
         if ($workbook === false || $relationships === false) {
             return 'xl/worksheets/sheet1.xml';
@@ -151,7 +164,7 @@ class SimpleXlsxReader
             return [];
         }
 
-        $strings = simplexml_load_string($xml);
+        $strings = $this->loadXml($xml);
 
         if ($strings === false) {
             return [];
@@ -186,7 +199,7 @@ class SimpleXlsxReader
             return [];
         }
 
-        $styles = simplexml_load_string($xml);
+        $styles = $this->loadXml($xml);
 
         if ($styles === false) {
             return [];

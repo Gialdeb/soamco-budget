@@ -259,10 +259,6 @@ class CounterpartyLedgerService
                 return $this->existingLedger($relation, $key, $this->reversalPayload($original, $economicDate, $actor, $reason));
             }
             $original = $payment->ledgerEntries()->where('event_type', EventType::PAYMENT_RECORDED)->whereNotIn('id', CounterpartyLedgerEntry::query()->whereNotNull('reversal_of_id')->select('reversal_of_id'))->orderByDesc('id')->firstOrFail();
-            $payload = $this->reversalPayload($original, $economicDate, $actor, $reason);
-            if ($existing = $this->existingLedger($relation, $key, $payload)) {
-                return $existing;
-            }
             foreach ($this->projections->activeAllocations($payment) as $allocation) {
                 $this->reverseAllocationLocked($relation, $allocation, $economicDate, $this->childKey($key, $allocation->uuid), $actor, $reason);
             }

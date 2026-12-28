@@ -433,3 +433,17 @@ test('salary recurrence can be renamed after posting while preserving transactio
     expect($futureEntry->tracked_item_id)->toBe($reference->id)->and($transaction->fresh()->getAttributes())->toBe($recorded);
     $this->actingAs($c['user'])->getJson(route('recurring-entries.show', $futureEntry->uuid))->assertOk()->assertJsonPath('recurringEntry.entry.tracked_item.uuid', $reference->uuid);
 });
+
+test('salary plans cannot be deleted or interrupted like ordinary plans', function () {
+    $context = salaryContext();
+    $entry = createSalary($context);
+
+    $this->actingAs($context['user'])
+        ->delete(route('recurring-entries.destroy', $entry->uuid))
+        ->assertSessionHasErrors(['entry' => __('salary.use_end_employment')]);
+    $this->patch(route('recurring-entries.interrupt', $entry->uuid))
+        ->assertSessionHasErrors(['entry' => __('ui.restart_only_regular_recurring_plans')]);
+
+    expect($entry->fresh())->not->toBeNull()
+        ->and($entry->fresh()->status)->toBe($entry->status);
+});

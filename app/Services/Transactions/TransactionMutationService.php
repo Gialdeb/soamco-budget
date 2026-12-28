@@ -372,33 +372,6 @@ class TransactionMutationService
     /**
      * @return array{source: Transaction, destination: Transaction}
      */
-    public function storeGeneratedTransferBetweenAccounts(
-        Account $sourceAccount,
-        Account $destinationAccount,
-        float $amount,
-        string $transactionDate,
-        ?int $actingUserId = null,
-        ?string $description = null,
-        ?string $notes = null,
-    ): array {
-        $transferCategory = $this->transferCategory((int) $sourceAccount->user_id);
-
-        return $this->storeGeneratedTransferPairBetweenAccounts(
-            sourceAccount: $sourceAccount,
-            destinationAccount: $destinationAccount,
-            amount: $amount,
-            transactionDate: $transactionDate,
-            actingUserId: $actingUserId,
-            category: $transferCategory,
-            kind: TransactionKindEnum::MANUAL,
-            description: $description,
-            notes: $notes,
-        );
-    }
-
-    /**
-     * @return array{source: Transaction, destination: Transaction}
-     */
     public function storeGeneratedCreditCardSettlementBetweenAccounts(
         Account $sourceAccount,
         Account $destinationAccount,
@@ -865,6 +838,7 @@ class TransactionMutationService
             ])->save();
 
             $this->recalculateAffectedAccounts([$sourceAccount, $destinationAccount]);
+            $this->reconcileProcessedCreditCardCyclesForTransactions([$sourceTransaction, $destinationTransaction]);
 
             return $sourceTransaction->fresh(['account', 'category', 'trackedItem', 'relatedTransaction.account', 'createdByUser', 'updatedByUser']);
         });
@@ -873,9 +847,9 @@ class TransactionMutationService
     /**
      * @param  array<string, mixed>  $validated
      */
-    protected function updateTransferAware(User $user, Transaction $transaction, array $validated): Transaction
+    protected function updateTransferAware(User $user, Transaction $transaction, array $validated): Transaction|SharedExpenseLedgerEntry
     {
-        return DB::transaction(function () use ($user, $transaction, $validated): Transaction {
+        return DB::transaction(function () use ($user, $transaction, $validated): Transaction|SharedExpenseLedgerEntry {
             if (! $this->isTransferPayload($validated) && $transaction->is_transfer) {
                 return $this->convertTransferToStandard($user, $transaction, $validated);
             }
@@ -906,6 +880,7 @@ class TransactionMutationService
             $amount = round((float) $validated['amount'], 2);
 
             $affectedAccounts = [];
+            $originalCycleCandidates = $this->cycleCandidatesForTransactions([$sourceTransaction, $destinationTransaction]);
 
             $this->ensureNoConcurrentDuplicate(
                 accountId: $sourceAccount->id,
@@ -933,7 +908,17 @@ class TransactionMutationService
                 $affectedAccounts[] = $this->accessibleAccount($user, (int) $destinationTransaction->account_id, true);
             }
 
+            // A transfer between own accounts is never scoped or shared with a counterparty.
+            $unshared = [
+                'scope_id' => null,
+                'shared_expense_counterparty_id' => null,
+                'shared_expense_paid_by' => null,
+                'shared_expense_my_share_cents' => null,
+                'shared_expense_counterparty_share_cents' => null,
+            ];
+
             $sourceTransaction->fill([
+                ...$unshared,
                 'user_id' => $sourceAccount->user_id,
                 'updated_by_user_id' => $user->id,
                 'account_id' => $sourceAccount->id,
@@ -962,6 +947,7 @@ class TransactionMutationService
             }
 
             $destinationTransaction->fill([
+                ...$unshared,
                 'user_id' => $destinationAccount->user_id,
                 'updated_by_user_id' => $user->id,
                 'created_by_user_id' => $destinationTransaction->exists
@@ -994,69 +980,51 @@ class TransactionMutationService
             $affectedAccounts[] = $destinationAccount;
 
             $this->recalculateAffectedAccounts($affectedAccounts);
+            $this->reconcileProcessedCreditCardCyclesForCandidates([
+                ...$originalCycleCandidates,
+                ...$this->cycleCandidatesForTransactions([$sourceTransaction, $destinationTransaction]),
+            ]);
 
             return $transaction->fresh(['account', 'category', 'trackedItem', 'relatedTransaction.account', 'createdByUser', 'updatedByUser']);
         });
     }
 
     /**
+     * Drop the other side of the transfer, then edit the remaining movement as a
+     * standard one so that scope, sharing and category rules apply to it.
+     *
      * @param  array<string, mixed>  $validated
      */
-    protected function convertTransferToStandard(User $user, Transaction $transaction, array $validated): Transaction
+    protected function convertTransferToStandard(User $user, Transaction $transaction, array $validated): Transaction|SharedExpenseLedgerEntry
     {
         $pair = $this->resolveTransferPair($transaction);
         $currentTransaction = $pair['current'];
         $linkedTransaction = $pair['linked'];
-        $account = $this->accessibleAccount($user, (int) $validated['account_id'], true);
-        $amount = round((float) $validated['amount'], 2);
-        $direction = $this->directionFromTypeKey((string) $validated['type_key']);
-
-        $this->ensureNoConcurrentDuplicate(
-            accountId: $account->id,
-            transactionDate: (string) $validated['transaction_date'],
-            direction: $direction,
-            amount: $amount,
-            description: $validated['description'] ?? null,
-            isTransfer: false,
-            ignoreTransactionId: $currentTransaction->id,
-        );
-
-        $affectedAccounts = [
-            $this->accessibleAccount($user, (int) $currentTransaction->account_id, true),
-            $account,
-        ];
+        $linkedAccount = null;
 
         if ($linkedTransaction instanceof Transaction) {
-            $affectedAccounts[] = $this->accessibleAccount($user, (int) $linkedTransaction->account_id, true);
+            $linkedAccount = $this->accessibleAccount($user, (int) $linkedTransaction->account_id, true);
             $linkedTransaction->forceFill([
                 'updated_by_user_id' => $user->id,
             ])->save();
             $linkedTransaction->delete();
         }
 
-        $currentTransaction->fill([
-            'user_id' => $account->user_id,
-            'updated_by_user_id' => $user->id,
-            'account_id' => $account->id,
-            'category_id' => (int) $validated['category_id'],
-            'tracked_item_id' => $validated['tracked_item_id'] ?? null,
-            'transaction_date' => $validated['transaction_date'],
-            'direction' => $direction,
-            'kind' => TransactionKindEnum::MANUAL->value,
-            'amount' => $amount,
-            'currency' => $this->accountCurrencyCode($account),
-            ...$this->exchangeSnapshotAttributes($account, $amount, (string) $validated['transaction_date']),
-            'description' => $validated['description'] ?: null,
-            'notes' => $validated['notes'] ?: null,
-            'value_date' => $validated['transaction_date'],
+        $currentTransaction->forceFill([
             'is_transfer' => false,
             'related_transaction_id' => null,
-        ]);
-        $currentTransaction->save();
+        ])->save();
 
-        $this->recalculateAffectedAccounts($affectedAccounts);
+        $result = $this->update($user, $currentTransaction, $validated);
 
-        return $currentTransaction->fresh(['account', 'category', 'trackedItem', 'relatedTransaction.account', 'createdByUser', 'updatedByUser']);
+        if ($linkedAccount instanceof Account) {
+            $this->recalculateAffectedAccounts([$linkedAccount]);
+            $this->reconcileProcessedCreditCardCyclesForCandidates(
+                $this->cycleCandidatesForTransactions([$linkedTransaction]),
+            );
+        }
+
+        return $result;
     }
 
     protected function recalculateAccountBalances(Account $account): void
@@ -1330,11 +1298,7 @@ class TransactionMutationService
     ): void {
         $creditCardAccount = Account::query()
             ->with('accountType:id,code')
-            ->find($cycleCharge->credit_card_account_id);
-
-        if (! $creditCardAccount instanceof Account || ! $creditCardAccount->isCreditCard()) {
-            return;
-        }
+            ->findOrFail($cycleCharge->credit_card_account_id);
 
         $balanceAtCycleEnd = round(
             $this->balanceAdjustmentService->theoreticalBalanceAt(
@@ -1510,7 +1474,7 @@ class TransactionMutationService
 
                     return $this->processedCycleChargeIdForAccountAndDate(
                         (int) $originalTransaction->account_id,
-                        $originalTransaction->transaction_date?->toDateString(),
+                        $originalTransaction->transaction_date->toDateString(),
                     ) === $cycleCharge->id;
                 })
                 ->sum(fn (Transaction $refund): float => $this->signedAmount($refund)),
@@ -1527,24 +1491,11 @@ class TransactionMutationService
 
     protected function linkedPaymentAccountForCycleCharge(CreditCardCycleCharge $cycleCharge): Account
     {
-        $linkedPaymentAccount = Account::query()
-            ->find($cycleCharge->linked_payment_account_id);
-
-        if ($linkedPaymentAccount instanceof Account) {
-            return $linkedPaymentAccount;
-        }
-
-        throw ValidationException::withMessages([
-            'account_uuid' => __('transactions.credit_card.autopay.reporting.missing_linked_account'),
-        ]);
+        return Account::query()->findOrFail($cycleCharge->linked_payment_account_id);
     }
 
-    protected function processedCycleChargeIdForAccountAndDate(int $accountId, ?string $transactionDate): ?int
+    protected function processedCycleChargeIdForAccountAndDate(int $accountId, string $transactionDate): ?int
     {
-        if ($transactionDate === null) {
-            return null;
-        }
-
         return CreditCardCycleCharge::query()
             ->where('credit_card_account_id', $accountId)
             ->whereDate('cycle_end_date', '>=', $transactionDate)
@@ -1730,14 +1681,9 @@ class TransactionMutationService
             ]);
         }
 
-        if ($transaction->kind === TransactionKindEnum::REFUND) {
-            throw ValidationException::withMessages([
-                'transaction' => __('transactions.validation.delete_refund_blocked'),
-            ]);
-        }
-
+        // Refunds are the only remaining kind.
         throw ValidationException::withMessages([
-            'transaction' => __('transactions.validation.delete_blocked'),
+            'transaction' => __('transactions.validation.delete_refund_blocked'),
         ]);
     }
 
@@ -1790,12 +1736,6 @@ class TransactionMutationService
         if (! $transaction->trashed()) {
             throw ValidationException::withMessages([
                 'transaction' => __('transactions.validation.force_delete_not_deleted'),
-            ]);
-        }
-
-        if ($transaction->creditDebtPayment()->exists()) {
-            throw ValidationException::withMessages([
-                'transaction' => __('transactions.validation.delete_credit_debt_payment_blocked'),
             ]);
         }
 

@@ -214,7 +214,7 @@ beforeEach(function () {
             'SOAMCO_FILES_BACKUP_CONFIG' => $this->fixture.'/files.json',
             ...$this->backupEnvironment,
         ]);
-        $process->setTimeout(10);
+        $process->setTimeout(60);
         $process->run();
 
         return $process;

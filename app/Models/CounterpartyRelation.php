@@ -78,6 +78,12 @@ class CounterpartyRelation extends Model
         return $this->hasMany(CounterpartyLedgerEntry::class, 'relation_id');
     }
 
+    /** Ledger entries under the name used by the scoped `{entry}` route binding. */
+    public function entries(): HasMany
+    {
+        return $this->ledgerEntries();
+    }
+
     public function allocationEntries(): HasMany
     {
         return $this->hasMany(CounterpartyAllocationEntry::class, 'relation_id');

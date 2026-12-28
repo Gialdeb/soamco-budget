@@ -88,12 +88,6 @@ class BankController extends Controller
     {
         $userBank = $this->ownedUserBank($request, $userBank);
 
-        if (! $userBank->is_custom) {
-            throw ValidationException::withMessages([
-                'name' => __('settings.banks.validation.custom_only'),
-            ]);
-        }
-
         $userBank->fill($request->validated());
         $userBank->save();
 

@@ -36,3 +36,4 @@ yarn-error.log
 /storage/backups/local/*
 *.sql
 *.sql.gz
+/coverage

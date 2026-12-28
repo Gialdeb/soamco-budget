@@ -357,10 +357,7 @@ class AccountVisionReportService
             ->whereIn('account_id', $accountIds !== [] ? $accountIds : [0])
             ->where('status', TransactionStatusEnum::CONFIRMED->value)
             ->where('kind', '!=', TransactionKindEnum::OPENING_BALANCE->value)
-            ->whereBetween('transaction_date', [
-                $periodDefinition['start']->toDateString(),
-                $periodDefinition['end']->toDateString(),
-            ])
+            ->whereDate('transaction_date', '>=', $periodDefinition['start']->toDateString())->whereDate('transaction_date', '<=', $periodDefinition['end']->toDateString())
             ->orderByDesc('transaction_date')
             ->limit(6)
             ->get()
@@ -446,10 +443,7 @@ class AccountVisionReportService
             ->where('account_id', $account->id)
             ->where('status', TransactionStatusEnum::CONFIRMED->value)
             ->where('kind', '!=', TransactionKindEnum::OPENING_BALANCE->value)
-            ->whereBetween('transaction_date', [
-                $periodDefinition['start']->toDateString(),
-                $periodDefinition['end']->toDateString(),
-            ])
+            ->whereDate('transaction_date', '>=', $periodDefinition['start']->toDateString())->whereDate('transaction_date', '<=', $periodDefinition['end']->toDateString())
             ->orderBy('transaction_date')
             ->get(['transaction_date', 'direction', 'amount']);
 

@@ -187,3 +187,20 @@ test('notification pagination labels are localized', function (string $locale, s
 test('inbox badge requests require an authenticated session', function () {
     $this->getJson(route('notifications.preview'))->assertUnauthorized();
 });
+
+test('mark all read endpoint marks every notification and reports how many changed', function () {
+    $user = User::factory()->create();
+
+    createInboxNotification($user, 'Import completato');
+    createInboxNotification($user, 'Report pronto');
+
+    $this->actingAs($user)
+        ->post(route('notifications.mark-all-read'))
+        ->assertOk()
+        ->assertJson([
+            'marked_count' => 2,
+            'unread_count' => 0,
+        ]);
+
+    expect($user->unreadNotifications()->count())->toBe(0);
+});

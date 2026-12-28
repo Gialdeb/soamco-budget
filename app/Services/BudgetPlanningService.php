@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Enums\BudgetTypeEnum;
-use App\Enums\CategoryDirectionTypeEnum;
 use App\Enums\CategoryGroupTypeEnum;
 use App\Models\Budget;
 use App\Models\Category;
@@ -212,14 +211,6 @@ class BudgetPlanningService
         return $this->build($user, $year);
     }
 
-    /**
-     * @return array<int, int>
-     */
-    public function resolveAvailableYears(User $user): array
-    {
-        return $this->userYearService->availableYears($user);
-    }
-
     protected function basePlanningBudgetQuery(User $user, int $year): Builder
     {
         return Budget::query()
@@ -284,10 +275,6 @@ class BudgetPlanningService
         $matrix = [];
 
         foreach ($budgetRows as $budget) {
-            if ($budget->category_id === null) {
-                continue;
-            }
-
             $matrix[(int) $budget->category_id][(int) $budget->month] = round((float) $budget->amount, 2);
         }
 
@@ -593,15 +580,7 @@ class BudgetPlanningService
 
     protected function sectionKeyForCategory(Category $category): string
     {
-        if ($category->group_type instanceof CategoryGroupTypeEnum) {
-            return $category->group_type->value;
-        }
-
-        return match ($category->direction_type) {
-            CategoryDirectionTypeEnum::INCOME => CategoryGroupTypeEnum::INCOME->value,
-            CategoryDirectionTypeEnum::EXPENSE => CategoryGroupTypeEnum::EXPENSE->value,
-            default => 'other',
-        };
+        return $category->group_type->value;
     }
 
     protected function sectionLabel(string $sectionKey): string

@@ -404,9 +404,6 @@ class SharedExpenseController extends Controller
     private function settlementIsInactive(SharedExpenseSettlement $settlement): bool
     {
         $transaction = $settlement->transaction;
-        if ($transaction === null) {
-            return false;
-        }
         if ($transaction->trashed() || $transaction->status->value === 'ignored') {
             return true;
         }

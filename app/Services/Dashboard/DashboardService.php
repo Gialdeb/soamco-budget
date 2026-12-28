@@ -28,7 +28,6 @@ use App\Supports\PeriodOptions;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 class DashboardService
 {
@@ -310,7 +309,7 @@ class DashboardService
                     'date' => ($occurrence->due_date ?? $occurrence->expected_date)?->toDateString(),
                     'amount' => $amount / 100,
                     'status_key' => $this->resolvePendingActionStatusKey(
-                        $occurrence->expected_date,
+                        $occurrence->due_date ?? $occurrence->expected_date,
                         $occurrence->status->value,
                         'recurring',
                         $today,
@@ -630,8 +629,7 @@ class DashboardService
                 RecurringOccurrenceStatusEnum::PENDING->value,
                 RecurringOccurrenceStatusEnum::GENERATED->value,
             ])
-            ->whereDate('expected_date', '>=', $referenceDate->toDateString())
-            ->whereDate('expected_date', '<=', $dueSoonLimit->toDateString())
+            ->whereRaw('DATE(COALESCE(due_date, expected_date)) BETWEEN ? AND ?', [$referenceDate->toDateString(), $dueSoonLimit->toDateString()])
             ->get()
             ->tap(fn (Collection $occurrences) => app(RecurringOccurrenceReadService::class)->prepare($occurrences))
             ->filter(fn (RecurringEntryOccurrence $occurrence): bool => app(RecurringOccurrenceReadService::class)->remaining($occurrence) > 0)
@@ -646,7 +644,7 @@ class DashboardService
 
         $overdueOccurrences = $occurrences->filter(function ($occurrence) {
             return $occurrence->status->value === RecurringOccurrenceStatusEnum::PENDING->value
-                && $occurrence->expected_date->isPast();
+                && ($occurrence->due_date ?? $occurrence->expected_date)->lt(today());
         });
 
         $overdueTotal = (float) $overdueOccurrences->sum(function ($occurrence) {
@@ -953,36 +951,6 @@ class DashboardService
         return [$periodStart, $periodEnd];
     }
 
-    protected function resolveAvailableYears(User $user): array
-    {
-        $years = $user->years()
-            ->pluck('year')
-            ->merge($this->pluckYearValues(
-                $this->baseTransactionYearsQuery($user->id),
-                'transaction_date'
-            ))
-            ->merge(
-                $this->baseBudgetYearsQuery($user->id)
-                    ->pluck('year')
-            )
-            ->merge($this->pluckYearValues(
-                $this->baseScheduledYearsQuery($user->id),
-                'scheduled_date'
-            ))
-            ->merge($this->pluckYearValues(
-                $this->baseRecurringOccurrenceYearsQuery($user->id),
-                'expected_date'
-            ));
-
-        return $years
-            ->filter()
-            ->map(fn ($year) => (int) $year)
-            ->unique()
-            ->sort()
-            ->values()
-            ->all();
-    }
-
     protected function baseBudgetPeriodQuery(array $ownerIds, int $year, ?int $month): Builder
     {
         return Budget::query()
@@ -1049,17 +1017,13 @@ class DashboardService
     }
 
     protected function resolvePendingActionStatusKey(
-        ?CarbonImmutable $date,
+        CarbonImmutable $date,
         string $status,
         string $entryKind,
         CarbonImmutable $today,
     ): string {
         if ($entryKind === 'scheduled' && $status === ScheduledEntryStatusEnum::DUE->value) {
             return 'to_record';
-        }
-
-        if ($date === null) {
-            return 'upcoming';
         }
 
         if ($date->isSameDay($today)) {
@@ -1118,72 +1082,6 @@ class DashboardService
         }
 
         return __('dashboard.agenda.unspecified');
-    }
-
-    protected function baseTransactionYearsQuery(int $userId): Builder
-    {
-        $query = Transaction::query()->notRectified()
-            ->where('transactions.user_id', $userId);
-
-        $this->applyTrackedItemOwnershipConstraint(
-            $query,
-            'transactions.tracked_item_id',
-            $userId
-        );
-
-        return $query;
-    }
-
-    protected function baseBudgetYearsQuery(int $userId): Builder
-    {
-        $query = Budget::query()
-            ->where('budgets.user_id', $userId);
-
-        $this->applyTrackedItemOwnershipConstraint(
-            $query,
-            'budgets.tracked_item_id',
-            $userId
-        );
-
-        return $query;
-    }
-
-    protected function baseScheduledYearsQuery(int $userId): Builder
-    {
-        $query = ScheduledEntry::query()
-            ->where('scheduled_entries.user_id', $userId);
-
-        $this->applyTrackedItemOwnershipConstraint(
-            $query,
-            'scheduled_entries.tracked_item_id',
-            $userId
-        );
-
-        return $query;
-    }
-
-    protected function baseRecurringOccurrenceYearsQuery(int $userId): Builder
-    {
-        return RecurringEntryOccurrence::query()->withoutArchivedFutureComponents()
-            ->whereHas('recurringEntry', function (Builder $query) use ($userId) {
-                $query->where('user_id', $userId);
-
-                $this->applyTrackedItemOwnershipConstraint(
-                    $query,
-                    'recurring_entries.tracked_item_id',
-                    $userId
-                );
-            });
-    }
-
-    protected function pluckYearValues(Builder $query, string $column): array
-    {
-        $yearExpression = $this->datePartExpression('year', $column);
-
-        return $query->selectRaw("{$yearExpression} as year")
-            ->distinct()
-            ->pluck('year')
-            ->all();
     }
 
     protected function applyTrackedItemOwnershipConstraintForOwners(
@@ -1511,12 +1409,8 @@ class DashboardService
             ->all());
     }
 
-    protected function mapBudgetRowForReferenceCategory(Budget $budget, ?Category $referenceCategory): ?array
+    protected function mapBudgetRowForReferenceCategory(Budget $budget, Category $referenceCategory): array
     {
-        if (! $referenceCategory instanceof Category) {
-            return null;
-        }
-
         return $this->buildComparisonRowMetadata(
             $referenceCategory,
             $budget->scope_id,
@@ -1534,10 +1428,6 @@ class DashboardService
         }
 
         $trackedItem = $budget->trackedItem;
-
-        if ($trackedItem === null) {
-            return false;
-        }
 
         if ($trackedItem->account_id !== null) {
             return in_array((int) $trackedItem->account_id, $accountContext['shared_account_ids'], true);
@@ -1558,14 +1448,8 @@ class DashboardService
             return $category;
         }
 
-        $account = $transaction->account;
-
-        if (! $account instanceof Account) {
-            return null;
-        }
-
         return $this->sharedAccountCategoryTaxonomyService
-            ->findSourceCategoryForSharedCategory($account, $category);
+            ->findSourceCategoryForSharedCategory($transaction->account, $category);
     }
 
     /**
@@ -1867,25 +1751,6 @@ class DashboardService
         )->value('net_total');
     }
 
-    protected function datePartExpression(string $part, string $column): string
-    {
-        $driver = DB::connection()->getDriverName();
-
-        return match ($driver) {
-            'sqlite' => match ($part) {
-                'year' => "CAST(strftime('%Y', {$column}) AS INTEGER)",
-                'month' => "CAST(strftime('%m', {$column}) AS INTEGER)",
-                'day' => "CAST(strftime('%d', {$column}) AS INTEGER)",
-            },
-            'mysql', 'mariadb' => match ($part) {
-                'year' => "YEAR({$column})",
-                'month' => "MONTH({$column})",
-                'day' => "DAY({$column})",
-            },
-            default => 'EXTRACT('.strtoupper($part)." FROM {$column})::int",
-        };
-    }
-
     protected function formatDashboardPayload(array $dashboard, string $currency): array
     {
         $dashboard['overview'] = $this->withFormattedMoney(
@@ -2018,10 +1883,6 @@ class DashboardService
     protected function withFormattedMoney(array $payload, array $keys, string $currency): array
     {
         foreach ($keys as $key) {
-            if (! array_key_exists($key, $payload)) {
-                continue;
-            }
-
             $rawValue = (float) $payload[$key];
 
             $payload["{$key}_raw"] = round($rawValue, 2);

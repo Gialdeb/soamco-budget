@@ -99,6 +99,13 @@
             "@lint:check",
             "@php artisan test"
         ],
+        "test:coverage": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php artisan config:clear --ansi",
+            "@putenv XDEBUG_MODE=coverage",
+            "@putenv COMPACT_COVERAGE=1",
+            "@php artisan test --parallel --coverage --coverage-html=coverage"
+        ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"

@@ -49,12 +49,13 @@ class TrackedItemHierarchy
                 return $cache[$trackedItemId];
             }
 
+            // Placeholder that stops the recursion if corrupted data links a parent cycle.
+            $cache[$trackedItemId] = 0;
+
             /** @var Collection<int, TrackedItem> $children */
             $children = $childrenByParent->get($trackedItemId, collect());
 
             if ($children->isEmpty()) {
-                $cache[$trackedItemId] = 0;
-
                 return 0;
             }
 
@@ -89,6 +90,7 @@ class TrackedItemHierarchy
                 return $cache[$trackedItemId];
             }
 
+            $cache[$trackedItemId] = [];
             $descendantIds = [];
 
             /** @var TrackedItem $child */

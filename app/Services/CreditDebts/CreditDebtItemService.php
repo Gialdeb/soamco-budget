@@ -65,6 +65,13 @@ class CreditDebtItemService
                 unset($data['counterparty_id']);
             }
 
+            /** Checked before normalizing, which would otherwise report a currency change on the reference field. */
+            if (array_key_exists('currency_code', $data) && $data['currency_code'] !== $item->currency_code && $item->payments()->exists()) {
+                throw ValidationException::withMessages([
+                    'currency_code' => __('credit_debts.validation.locked_with_payments'),
+                ]);
+            }
+
             $candidate = clone $item;
             $candidate->fill($data);
             $resolver->normalize($candidate, array_key_exists('counterparty_id', $data));
@@ -72,18 +79,9 @@ class CreditDebtItemService
             $data['counterparty_id'] = $candidate->counterparty_id;
 
             if ($item->payments()->exists()) {
-                if (array_key_exists('counterparty_id', $data) && ($data['counterparty_id'] === null ? null : (int) $data['counterparty_id']) !== $item->counterparty_id) {
-                    throw ValidationException::withMessages(['counterparty_id' => __('credit_debts.validation.locked_with_payments')]);
-                }
                 if (array_key_exists('type', $data) && $data['type'] !== $item->type->value) {
                     throw ValidationException::withMessages([
                         'type' => __('credit_debts.validation.locked_with_payments'),
-                    ]);
-                }
-
-                if (array_key_exists('currency_code', $data) && $data['currency_code'] !== $item->currency_code) {
-                    throw ValidationException::withMessages([
-                        'currency_code' => __('credit_debts.validation.locked_with_payments'),
                     ]);
                 }
 

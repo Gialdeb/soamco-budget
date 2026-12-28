@@ -51,7 +51,9 @@ class OutboundMessageDeliveryService
 
     protected function deliverMail(mixed $recipient, OutboundMessage $message): void
     {
-        if ($recipient instanceof User) {
+        $isAddressedToEmail = data_get($message->payload_snapshot, 'recipient.type') === 'email';
+
+        if ($recipient instanceof User && ! $isAddressedToEmail) {
             $recipient->notify(new DeliveredOutboundMailNotification($message));
 
             return;

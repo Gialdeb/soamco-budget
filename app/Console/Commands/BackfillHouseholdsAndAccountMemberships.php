@@ -30,6 +30,12 @@ class BackfillHouseholdsAndAccountMemberships extends Command
 
         User::query()->chunkById(100, function ($users) use ($dryRun) {
             foreach ($users as $user) {
+                if ($dryRun) {
+                    $this->line("Prepared household for user #{$user->id}");
+
+                    continue;
+                }
+
                 $household = Household::query()->firstOrCreate(
                     ['owner_user_id' => $user->id, 'slug' => 'user-'.$user->id.'-personal'],
                     [
@@ -54,17 +60,13 @@ class BackfillHouseholdsAndAccountMemberships extends Command
                         'joined_at' => now(),
                     ]
                 );
-
-                if ($dryRun) {
-                    $this->line("Prepared household for user #{$user->id}");
-                }
             }
         });
 
         Account::query()->chunkById(100, function ($accounts) use ($dryRun) {
             foreach ($accounts as $account) {
-                if (! $account->user_id) {
-                    $this->warn("Account #{$account->id} has no user_id, skipped.");
+                if ($dryRun) {
+                    $this->line("Prepared account membership for account #{$account->id}");
 
                     continue;
                 }
@@ -80,7 +82,7 @@ class BackfillHouseholdsAndAccountMemberships extends Command
                     continue;
                 }
 
-                if (! $dryRun && $account->household_id !== $household->id) {
+                if ($account->household_id !== $household->id) {
                     $account->household_id = $household->id;
                     $account->save();
                 }
@@ -101,10 +103,6 @@ class BackfillHouseholdsAndAccountMemberships extends Command
                         'joined_at' => $account->created_at ?? now(),
                     ]
                 );
-
-                if ($dryRun) {
-                    $this->line("Prepared account membership for account #{$account->id}");
-                }
             }
         });
 

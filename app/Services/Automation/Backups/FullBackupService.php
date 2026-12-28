@@ -28,12 +28,12 @@ class FullBackupService
 
         $absolutePath = $disk->path($relativePath);
 
-        $temporaryDirectory = sys_get_temp_dir().'/full-backup-'.bin2hex(random_bytes(16));
+        $temporaryDirectory = $this->temporaryDirectoryRoot().'/full-backup-'.bin2hex(random_bytes(16));
         if (! mkdir($temporaryDirectory, 0700)) {
             throw new RuntimeException('Unable to create backup temporary directory.');
         }
         $partialPath = $absolutePath.'.'.bin2hex(random_bytes(8)).'.partial';
-        $zip = new ZipArchive;
+        $zip = $this->newArchive();
         $opened = false;
 
         try {
@@ -286,9 +286,24 @@ class FullBackupService
         return number_format($durationMs / 1000, 2).'s';
     }
 
+    protected function temporaryDirectoryRoot(): string
+    {
+        return sys_get_temp_dir();
+    }
+
+    protected function newArchive(): ZipArchive
+    {
+        return new ZipArchive;
+    }
+
+    protected function zipArchiveAvailable(): bool
+    {
+        return class_exists(ZipArchive::class);
+    }
+
     protected function ensureZipArchiveAvailable(): void
     {
-        if (! class_exists(ZipArchive::class)) {
+        if (! $this->zipArchiveAvailable()) {
             throw new RuntimeException(
                 'The PHP zip extension is required for backups. Install/enable ext-zip so ZipArchive is available.',
             );

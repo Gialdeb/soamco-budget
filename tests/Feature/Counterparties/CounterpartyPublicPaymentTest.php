@@ -550,3 +550,52 @@ test('revision allowance cannot increase an advance or move it to another scope 
     'different scope' => ['60.00', 'shared', 'received'],
     'different direction' => ['80.00', 'all', 'sent'],
 ]);
+
+test('the payment endpoints run activation returns and cancellation end to end', function () {
+    [$user, $party, $account, $relation] = publicCounterpartyFixture();
+    $this->actingAs($user);
+
+    $this->post(route('counterparties.activate', $relation), ['operation_key' => 'activate-http'])
+        ->assertRedirect(route('counterparties.show', $relation));
+
+    $payment = commonCreatedPayment($user, $relation, commonPaymentInput($account));
+    $balance = app(CounterpartyProjectionService::class)->balance($relation);
+
+    $this->postJson(route('counterparties.payments.returns', [$relation, $payment]), ['operation_key' => 'give-back', 'amount' => '30.00', 'date' => '2026-10-15', 'account_uuid' => $account->uuid])
+        ->assertOk();
+
+    expect(app(CounterpartyProjectionService::class)->balance($relation))->toBe($balance + 3000);
+
+    $return = CounterpartyPayment::query()->where('return_of_id', $payment->id)->firstOrFail();
+    $this->deleteJson(route('counterparties.payments.destroy', [$relation, $return]), ['operation_key' => 'undo-return'])->assertOk();
+    $this->deleteJson(route('counterparties.payments.destroy', [$relation, $payment]), ['operation_key' => 'undo-payment'])->assertOk();
+
+    expect(app(CounterpartyProjectionService::class)->balance($relation))->toBe($balance + 10000)
+        ->and(Transaction::count())->toBe(0);
+});
+
+test('the compensation endpoints offset opposite obligations and reverse the offset', function () {
+    [$user, , , $relation] = publicCounterpartyFixture(-5000);
+    $obligations = $relation->obligations()->get()->keyBy(fn ($obligation): string => app(CounterpartyProjectionService::class)->recognized($obligation) > 0 ? 'positive' : 'negative');
+    $remaining = fn (): array => $obligations->map(fn ($obligation): int => app(CounterpartyProjectionService::class)->remaining($obligation->fresh()))->all();
+    $before = $remaining();
+
+    $this->actingAs($user)->postJson(route('counterparties.compensations.store', $relation), [
+        'operation_key' => 'offset', 'amount' => '50.00', 'date' => '2026-10-15',
+        'positive_uuid' => $obligations['positive']->uuid, 'negative_uuid' => $obligations['negative']->uuid,
+    ])->assertOk();
+
+    expect($remaining()['positive'])->toBe($before['positive'] - 5000);
+
+    $compensation = CounterpartyLedgerEntry::query()->where('relation_id', $relation->id)->where('source_type', 'compensation')->firstOrFail();
+
+    $foreign = CounterpartyLedgerEntry::query()->where('relation_id', '!=', $relation->id)->first()
+        ?? CounterpartyLedgerEntry::query()->where('relation_id', publicCounterpartyFixture()[3]->id)->firstOrFail();
+    $this->actingAs($user)
+        ->postJson(route('counterparties.compensations.reverse', [$relation, $foreign]), ['operation_key' => 'offset-foreign'])
+        ->assertNotFound();
+
+    $this->postJson(route('counterparties.compensations.reverse', [$relation, $compensation]), ['operation_key' => 'offset-undo'])->assertOk();
+
+    expect($remaining())->toBe($before);
+});

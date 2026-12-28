@@ -186,27 +186,21 @@ trait CategoryValidationRules
     protected function categorySubtreeHeight(Collection $categories, Category $category): int
     {
         $childrenByParent = $categories->groupBy('parent_id');
-        $cache = [];
 
-        $resolve = function (int $categoryId) use (&$resolve, $childrenByParent, &$cache): int {
-            if (array_key_exists($categoryId, $cache)) {
-                return $cache[$categoryId];
-            }
+        $resolve = function (int $categoryId, array $ancestorIds = []) use (&$resolve, $childrenByParent): int {
+            $ancestorIds[] = $categoryId;
 
             /** @var Collection<int, Category> $children */
-            $children = $childrenByParent->get($categoryId, collect());
+            $children = $childrenByParent->get($categoryId, collect())
+                ->reject(fn (Category $child): bool => in_array($child->id, $ancestorIds, true));
 
             if ($children->isEmpty()) {
-                $cache[$categoryId] = 0;
-
                 return 0;
             }
 
-            $cache[$categoryId] = 1 + $children
-                ->map(fn (Category $child): int => $resolve($child->id))
+            return 1 + $children
+                ->map(fn (Category $child): int => $resolve($child->id, $ancestorIds))
                 ->max();
-
-            return $cache[$categoryId];
         };
 
         return $resolve($category->id);

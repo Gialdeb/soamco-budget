@@ -90,3 +90,7 @@ it('sends telegram for stale, missing and stuck alerts but not for success-style
         message: 'Still running',
     ));
 });
+
+it('does not fail a pipeline alert when the notification topic is not configured', function () {
+    expect(app(DomainNotificationService::class)->sendAutomationFailed())->toBeEmpty();
+});

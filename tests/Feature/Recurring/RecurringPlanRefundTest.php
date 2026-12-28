@@ -262,3 +262,26 @@ test('installment detail exposes the global refund preview', function () {
     $this->getJson(route('recurring-entries.show', $this->entry->uuid))->assertOk()
         ->assertJsonPath('planRefund.total_cents', 10000);
 });
+
+test('a payment covered by a plan refund is not re-settled when only its running balance changes', function () {
+    $this->post(route('recurring-entries.plan-refund.store', $this->entry->uuid), $this->refundData)->assertSessionHasNoErrors();
+    $before = $this->occurrence->fresh()->getAttributes();
+    $this->travel(1)->days();
+
+    $this->payment->fresh()->update(['balance_after' => '123.00']);
+
+    expect($this->payment->fresh()->balance_after)->toEqual('123.00')
+        ->and($this->occurrence->fresh()->getAttributes())->toBe($before);
+});
+
+test('an allocation cannot be moved onto a payment covered by a plan refund', function () {
+    $transaction = userTransaction($this->actor, $this->account, ['amount' => '100.00', 'transaction_date' => '2026-10-20']);
+    $target = $this->entry->occurrences()->orderBy('sequence_number')->skip(1)->firstOrFail();
+    $allocation = $target->paymentAllocations()->create(['transaction_id' => $transaction->id, 'amount_cents' => 4000]);
+    $allocation->update(['amount_cents' => 3000]);
+    $this->post(route('recurring-entries.plan-refund.store', $this->entry->uuid), [...$this->refundData, 'expected_total_cents' => 13000])->assertSessionHasNoErrors();
+    $other = userTransaction($this->actor, $this->account, ['amount' => '50.00', 'transaction_date' => '2026-10-20']);
+
+    expect(fn () => $allocation->fresh()->update(['transaction_id' => $other->id]))->toThrow(ValidationException::class)
+        ->and($allocation->fresh()->only(['transaction_id', 'amount_cents']))->toBe(['transaction_id' => $transaction->id, 'amount_cents' => 3000]);
+});

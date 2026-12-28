@@ -46,6 +46,8 @@ class UpdateBudgetCellRequest extends FormRequest
     {
         $categoryUuid = $this->filled('category_uuid') ? (string) $this->input('category_uuid') : null;
 
+        $amount = $this->input('amount') ?? 0;
+
         $this->merge([
             'year' => $this->integer('year'),
             'month' => $this->integer('month'),
@@ -56,7 +58,7 @@ class UpdateBudgetCellRequest extends FormRequest
                     ->where('uuid', $categoryUuid)
                     ->ownedBy($this->user()->id)
                     ->value('id'),
-            'amount' => round((float) $this->input('amount', 0), 2),
+            'amount' => is_numeric($amount) ? round((float) $amount, 2) : $amount,
         ]);
     }
 

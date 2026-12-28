@@ -140,11 +140,7 @@ class CommunicationTemplateController extends Controller
         CommunicationTemplate $communicationTemplate,
         CommunicationTemplateOverrideService $overrideService,
     ): RedirectResponse {
-        try {
-            $overrideService->disableGlobalOverride($communicationTemplate);
-        } catch (InvalidArgumentException $exception) {
-            return back()->with('error', $exception->getMessage());
-        }
+        $overrideService->disableGlobalOverride($communicationTemplate);
 
         return back()->with('success', __('admin.communication_templates.flash.override_disabled'));
     }

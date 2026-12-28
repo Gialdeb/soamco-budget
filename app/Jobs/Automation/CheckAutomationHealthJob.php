@@ -259,7 +259,7 @@ class CheckAutomationHealthJob implements ShouldQueue
             return true;
         }
 
-        return now()->diffInMinutes(Carbon::parse($firstObservedAt)) < $graceMinutes;
+        return Carbon::parse($firstObservedAt)->diffInMinutes(now()) < $graceMinutes;
     }
 
     protected function missingRunGraceMinutes(int $maxExpectedIntervalMinutes): int
