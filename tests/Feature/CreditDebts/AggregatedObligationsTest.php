@@ -198,3 +198,75 @@ test('a partial external shared payment preserves the unpaid recurring obligatio
         ->and($occurrence->fresh()->status->value)->toBe('pending')
         ->and($occurrence->fresh()->remainingPaymentCents())->toBe(47000);
 });
+
+/** @return array{User, CreditDebtItem} */
+function g1ObligationBoard(): array
+{
+    $user = User::factory()->create();
+    $reference = TrackedItem::query()->create(['user_id' => $user->id, 'name' => 'Studio', 'slug' => fake()->uuid(), 'is_active' => true]);
+    $item = CreditDebtItem::factory()->forAccount(createTestAccount($user))->create([
+        'type' => 'credit', 'total_amount' => 100, 'due_date' => '2026-10-09', 'reference_id' => $reference->id, 'description' => 'Fattura studio',
+    ]);
+    aggregateOccurrence($user, 'expense');
+    aggregateShared($user, 'counterparty');
+
+    return [$user, $item];
+}
+
+test('list filters apply to manual and derived positions alike', function (array $query, int $expected) {
+    [$user, $item] = g1ObligationBoard();
+    $query = array_map(fn (string $value): string => match ($value) {
+        ':reference' => $item->reference->uuid,
+        ':account' => $item->account->uuid,
+        default => $value,
+    }, $query);
+
+    $this->actingAs($user)
+        ->getJson(route('credits-debts.index', ['year' => 2026, 'month' => 'all', ...$query]))
+        ->assertOk()
+        ->assertJsonCount($expected, 'data');
+})->with([
+    'no filter' => [[], 3],
+    'reference family' => [['reference_uuid' => ':reference'], 1],
+    'account' => [['account_uuid' => ':account'], 1],
+    'unknown category' => [['category_uuid' => '0b9c1c1e-6d3a-4a53-9a3b-2b0c6f0f8a11'], 0],
+    'search' => [['search' => 'fattura'], 1],
+    'overdue' => [['due_bucket' => 'overdue'], 1],
+    'current month' => [['due_bucket' => 'current_month'], 1],
+    'future' => [['due_bucket' => 'future'], 0],
+    'undated' => [['due_bucket' => 'undated'], 1],
+    'unknown bucket is ignored' => [['due_bucket' => 'whenever'], 3],
+]);
+
+test('a single item can be read with its relations', function () {
+    [$user, $item] = g1ObligationBoard();
+
+    $this->actingAs($user)
+        ->getJson(route('credits-debts.show', $item))
+        ->assertOk()
+        ->assertJsonPath('data.uuid', $item->uuid)
+        ->assertJsonPath('data.reference.name', 'Studio');
+});
+
+test('browser requests for payments and deletion redirect back with a confirmation', function () {
+    [$user, $item] = g1ObligationBoard();
+    $this->actingAs($user)->from(route('credits-debts.index'));
+
+    $this->post(route('credits-debts.payments.store', $item), ['amount' => '25.00', 'paid_at' => '2026-10-09', 'account_uuid' => $item->account->uuid])
+        ->assertRedirect(route('credits-debts.index'))
+        ->assertSessionHas('success', __('ui.payment_recorded_3c87becd'));
+
+    $payment = $item->payments()->sole();
+
+    $this->delete(route('credits-debts.payments.destroy', [$item, $payment]))
+        ->assertRedirect(route('credits-debts.index'))
+        ->assertSessionHas('success', __('ui.payment_deleted_77abede8'));
+
+    expect($item->payments()->count())->toBe(0);
+
+    $this->delete(route('credits-debts.destroy', $item))
+        ->assertRedirect(route('credits-debts.index'))
+        ->assertSessionHas('success', __('ui.credit_debt_deleted_279be09b'));
+
+    expect(CreditDebtItem::query()->whereKey($item->id)->exists())->toBeFalse();
+});

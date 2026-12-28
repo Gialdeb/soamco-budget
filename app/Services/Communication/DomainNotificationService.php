@@ -14,7 +14,7 @@ class DomainNotificationService
 
     public function sendAutomationFailed(array $payload = []): Collection
     {
-        return $this->communicationService->send(
+        return $this->communicationService->sendIfActive(
             topicKey: 'automation_failed',
             payload: $payload,
         );

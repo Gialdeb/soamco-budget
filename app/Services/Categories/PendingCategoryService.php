@@ -53,9 +53,6 @@ class PendingCategoryService
                 for ($cursor = $parent; $cursor->parent_id !== null; $cursor = $cursor->parent) {
                     $depth++;
                 }
-                if ($depth > 2) {
-                    $this->invalid();
-                }
             }
             $data = [...$data, ...collect($validated)->except(['parent_id'])->all()];
         }

@@ -2,7 +2,9 @@
 
 namespace Database\Factories;
 
+use App\Enums\AccountBalanceNatureEnum;
 use App\Models\Account;
+use App\Models\AccountType;
 use App\Models\CreditDebtItem;
 use App\Models\CreditDebtPayment;
 use App\Models\User;
@@ -23,7 +25,16 @@ class CreditDebtPaymentFactory extends Factory
             'user_id' => User::factory(),
             'credit_debt_item_id' => CreditDebtItem::factory(),
             'transaction_id' => null,
-            'account_id' => Account::factory(),
+            'account_id' => fn (array $attributes): int => Account::query()->create([
+                'user_id' => $attributes['user_id'],
+                'account_type_id' => AccountType::query()->firstOrCreate(
+                    ['code' => 'payment_account'],
+                    ['name' => 'Conto di pagamento', 'balance_nature' => AccountBalanceNatureEnum::ASSET->value],
+                )->id,
+                'name' => 'Payment account '.Str::uuid(),
+                'currency' => $attributes['currency_code'],
+                'currency_code' => $attributes['currency_code'],
+            ])->id,
             'amount' => '25.00',
             'currency_code' => 'EUR',
             'paid_at' => now()->toDateString(),

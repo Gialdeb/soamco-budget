@@ -24,7 +24,7 @@ class UpdateRecurringOccurrenceAmountRequest extends FormRequest
             'amount' => [
                 'required',
                 'numeric',
-                'gt:0',
+                'gte:0',
                 'max:999999999999.99',
                 'decimal:0,2',
             ],
@@ -39,7 +39,7 @@ class UpdateRecurringOccurrenceAmountRequest extends FormRequest
         return [
             'amount.required' => __('transactions.validation.recurring_occurrence_amount_required'),
             'amount.numeric' => __('transactions.validation.recurring_occurrence_amount_invalid'),
-            'amount.gt' => __('transactions.validation.recurring_occurrence_amount_positive'),
+            'amount.gte' => __('transactions.validation.recurring_occurrence_amount_nonnegative'),
             'amount.max' => __('transactions.validation.recurring_occurrence_amount_too_large'),
             'amount.decimal' => __('transactions.validation.recurring_occurrence_amount_decimals'),
         ];

@@ -418,7 +418,15 @@ test('ordinary Show routes occurrence actions to each real owner and fails close
         );
     }
 
-    assert.match(source, /action\.url\(\[occurrenceOwner\(occurrence\.uuid\)/);
+    for (const action of ['restoreOccurrence', 'skipOccurrence']) {
+        assert.match(
+            source,
+            new RegExp(
+                `${action}\\.url\\(\\[\\s*occurrenceOwner\\(occurrence\\.uuid\\)`,
+            ),
+        );
+    }
+
     assert.match(
         source,
         /props\.compound\?\.uuid \?\? props\.recurringEntry\.entry\.uuid/,
@@ -554,6 +562,7 @@ test('component row actions select the exact owner before opening existing edito
     const pending = { value: null };
     const formOpen = { value: false };
     const reactivationMode = { value: true };
+    const rescheduleMode = { value: true };
     const archiveComponentOpen = { value: false };
     const visits = [];
     const router = { visit: (...args) => visits.push(args) };
@@ -564,6 +573,7 @@ test('component row actions select the exact owner before opening existing edito
         'router',
         'formOpen',
         'reactivationMode',
+        'rescheduleMode',
         'archiveComponentOpen',
         ts.transpile(actionSource) + '; return runComponentAction;',
     )(
@@ -573,6 +583,7 @@ test('component row actions select the exact owner before opening existing edito
         router,
         formOpen,
         reactivationMode,
+        rescheduleMode,
         archiveComponentOpen,
     );
     const target = {
@@ -592,6 +603,7 @@ test('component row actions select the exact owner before opening existing edito
     visits[0][1].onSuccess();
     assert.equal(formOpen.value, true);
     assert.equal(reactivationMode.value, false);
+    assert.equal(rescheduleMode.value, false);
     visits[0][1].onFinish();
     assert.equal(pending.value, null);
     run(target, 'remove');

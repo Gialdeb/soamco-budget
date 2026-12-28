@@ -50,7 +50,16 @@ class FrankfurterExchangeRateProvider implements ExchangeRateProviderInterface
         }
 
         $item = $payload[0];
-        $payloadDate = CarbonImmutable::parse((string) ($item['date'] ?? ''));
+
+        // An empty value would be parsed as "now" and pass the date check for today's rates.
+        if (! is_string($item['date'] ?? null) || $item['date'] === '') {
+            throw ExchangeRateLookupException::invalidResponse(
+                $this->key(),
+                'Missing expected response date.',
+            );
+        }
+
+        $payloadDate = CarbonImmutable::parse($item['date']);
         $quoteCurrencyCode = strtoupper((string) ($item['quote'] ?? ''));
         $rate = $item['rate'] ?? null;
 

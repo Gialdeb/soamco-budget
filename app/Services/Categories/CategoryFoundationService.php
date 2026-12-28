@@ -408,36 +408,24 @@ class CategoryFoundationService
     protected function seedDefaultChildren(User $user, Category $parent, array $definitions): void
     {
         foreach ($definitions as $definition) {
-            $child = Category::query()->firstOrNew([
+            $child = Category::query()->firstOrCreate([
                 'user_id' => $user->id,
                 'account_id' => null,
                 'parent_id' => $parent->id,
                 'slug' => $definition['slug'],
+            ], [
+                'name' => $definition['name'],
+                'name_is_custom' => false,
+                'foundation_key' => null,
+                'direction_type' => $parent->direction_type,
+                'group_type' => $parent->group_type,
+                'icon' => $definition['icon'],
+                'color' => $definition['color'],
+                'sort_order' => $definition['sort_order'],
+                'is_active' => true,
+                'is_selectable' => $definition['is_selectable'],
+                'is_system' => false,
             ]);
-
-            if (! $child->exists) {
-                $child->user_id = $user->id;
-                $child->account_id = null;
-                $child->parent_id = $parent->id;
-                $child->name = $definition['name'];
-                $child->name_is_custom = false;
-                $child->slug = $definition['slug'];
-                $child->foundation_key = null;
-                $child->direction_type = $parent->direction_type;
-                $child->group_type = $parent->group_type;
-                $child->icon = $definition['icon'];
-                $child->color = $definition['color'];
-                $child->sort_order = $definition['sort_order'];
-                $child->is_active = true;
-                $child->is_selectable = $definition['is_selectable'];
-                $child->is_system = false;
-            } elseif (! (bool) ($child->name_is_custom ?? false) && self::nameIsCanonicalChildDefault($definition['slug'], $child->name)) {
-                $child->name = $definition['name'];
-            }
-
-            $child->icon ??= $definition['icon'];
-            $child->color ??= $definition['color'];
-            $child->save();
 
             if (($definition['children'] ?? []) !== [] && ! $child->children()->exists()) {
                 $this->seedDefaultChildren($user, $child, $definition['children']);
@@ -577,10 +565,6 @@ class CategoryFoundationService
 
     protected static function slugIsCanonicalRootDefault(?string $foundationKey, string $slug): bool
     {
-        if (! is_string($foundationKey) || $foundationKey === '') {
-            return false;
-        }
-
         foreach (self::ROOT_DEFINITIONS as $definition) {
             if ($definition['foundation_key'] === $foundationKey) {
                 return $slug === $definition['slug'];

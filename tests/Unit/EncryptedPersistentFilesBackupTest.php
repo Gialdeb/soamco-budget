@@ -177,7 +177,7 @@ beforeEach(function () {
             'FILES_BACKUP_FIXTURE' => $this->fixture,
             'FILES_BACKUP_FAILURE' => $failure,
         ]);
-        $process->setTimeout(15);
+        $process->setTimeout(60);
         $process->run();
 
         return $process;

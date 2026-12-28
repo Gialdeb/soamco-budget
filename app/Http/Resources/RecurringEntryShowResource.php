@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\RecurringEntry;
+use App\Services\Recurring\RecurringEntryPeriodService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -51,8 +52,9 @@ class RecurringEntryShowResource extends JsonResource
                 ])->values()->all() : [],
             'actions' => [
                 'can_reactivate' => $canEdit && $this->entry_type?->value === 'recurring' && $this->salarySchedule === null && in_array($this->status?->value, ['paused', 'cancelled'], true),
+                'can_change_schedule' => $canEdit && app(RecurringEntryPeriodService::class)->canReschedule($this->resource),
                 'can_interrupt' => $canEdit && $this->entry_type?->value === 'recurring' && $this->salarySchedule === null && $this->status?->value === 'active',
-                'can_recover_arrears' => $canEdit && in_array($this->status?->value, ['paused', 'cancelled'], true) && ! $this->periods->contains(fn ($period) => $period->kind === 'reactivated'),
+                'can_recover_arrears' => $canEdit && in_array($this->status?->value, ['paused', 'cancelled'], true) && ! $this->periods->contains(fn ($period) => $period->hasOwnSchedule()),
                 'can_pause' => $canEdit && $this->status?->value === 'active',
                 'can_resume' => $canEdit && in_array($this->status?->value, ['paused', 'cancelled'], true),
                 'can_cancel' => $canEdit && $this->status?->value !== 'cancelled',

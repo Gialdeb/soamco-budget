@@ -8,6 +8,7 @@ use App\Enums\RecurringEntryTypeEnum;
 use App\Enums\RecurringOccurrenceStatusEnum;
 use App\Models\RecurringEntry;
 use App\Models\RecurringEntryOccurrence;
+use App\Models\RecurringEntryPeriod;
 use App\Models\User;
 use App\Services\Accounts\AccessibleAccountsQuery;
 use App\Services\UserYearService;
@@ -139,7 +140,7 @@ class RecurringEntryManagementService
             if ($entry->status !== RecurringEntryStatusEnum::ACTIVE && array_key_exists('expected_amount', $validated) && $this->amountChanged((float) $entry->expected_amount, $validated['expected_amount'])) {
                 throw ValidationException::withMessages(['expected_amount' => __('ui.use_the_explicit_restart_date')]);
             }
-            if ($entry->periods()->where('kind', 'reactivated')->exists() && collect($this->structuralFields)->contains(fn (string $field): bool => array_key_exists($field, $validated) && $this->fieldChanged($entry, $field, $validated))) {
+            if ($entry->periods()->whereIn('kind', RecurringEntryPeriod::OWN_SCHEDULE_KINDS)->exists() && collect($this->structuralFields)->contains(fn (string $field): bool => array_key_exists($field, $validated) && $this->fieldChanged($entry, $field, $validated))) {
                 throw ValidationException::withMessages(['entry' => __('ui.use_the_explicit_restart_date')]);
             }
             if ($entry->salarySchedule && (($validated['direction'] ?? 'income') !== 'income' || ($validated['entry_type'] ?? 'recurring') !== 'recurring' || ! ($validated['is_amount_variable'] ?? true) || ($validated['is_shared_expense'] ?? false))) {
@@ -379,7 +380,7 @@ class RecurringEntryManagementService
             if (! in_array($entry->status, [RecurringEntryStatusEnum::PAUSED, RecurringEntryStatusEnum::CANCELLED], true)) {
                 return $entry->fresh(['occurrences']);
             }
-            if ($entry->periods()->where('kind', 'reactivated')->exists()) {
+            if ($entry->periods()->whereIn('kind', RecurringEntryPeriod::OWN_SCHEDULE_KINDS)->exists()) {
                 throw ValidationException::withMessages(['entry' => __('ui.use_the_explicit_restart_date')]);
             }
             $entry->periods()->whereNull('ended_at')->update(['ends_on' => today()->toDateString(), 'ended_at' => now(), 'ended_reason' => 'legacy_recovery']);

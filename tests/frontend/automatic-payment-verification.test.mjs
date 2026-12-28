@@ -56,14 +56,14 @@ test('event labels reflect payment facts without treating verification or a zero
                 status_key: 'overdue',
                 payment_management: { state: 'to_verify' },
             },
-            'In attesa',
+            'In attesa di conferma',
         ],
         [
             {
                 requires_payment_confirmation: true,
                 payment_management: { state: 'paid' },
             },
-            'In attesa',
+            'In attesa di conferma',
         ],
         [{ payment_management: { state: 'processing' } }, 'In attesa'],
         [
@@ -200,12 +200,12 @@ test('dashboard cards render only actions appropriate to due date and payment mo
     const page = source('resources/js/pages/dashboard/Analysis.vue');
     const start = page.indexOf(
         '                    <article\n',
-        page.indexOf('dashboard.pending_actions.items.length'),
+        page.indexOf('dashboard.upcoming_events.items.length'),
     );
     const end = page.indexOf('</article>', start) + '</article>'.length;
     assert.ok(start > 0 && end > start);
     const { code } = compile(
-        `<div>${page.slice(start, end).replace('<article', '<article v-for="item in dashboard.pending_actions.items"')}</div>`,
+        `<div>${page.slice(start, end).replace('<article', '<article v-for="item in dashboard.upcoming_events.items"')}</div>`,
         {
             mode: 'function',
             prefixIdentifiers: true,
@@ -240,7 +240,7 @@ test('dashboard cards render only actions appropriate to due date and payment mo
             },
             setup: () => ({
                 dashboard: {
-                    pending_actions: {
+                    upcoming_events: {
                         items: [
                             {
                                 id: 'one',
@@ -303,7 +303,7 @@ test('dashboard cards render only actions appropriate to due date and payment mo
     assert.match(automatic, /Gestisci pagamento/);
     assert.ok(automatic.includes('grid-cols-[minmax(0,1fr)_auto]'));
     assert.match(automatic, /size-9/);
-    assert.ok(automatic.includes('mt-auto flex min-w-0 flex-wrap'));
+    assert.ok(automatic.includes('mt-auto grid min-w-0 grid-cols-1 gap-2'));
     assert.match(automatic, /rounded-xl/);
     assert.doesNotMatch(automatic, /Conferma pagamento|<input/);
     const manual = await card({
@@ -387,9 +387,8 @@ test('dashboard cards render only actions appropriate to due date and payment mo
         const classes = action.props
             .find((prop) => prop.type === 6 && prop.name === 'class')
             .value.content.split(/\s+/);
-        assert.ok(classes.includes('w-auto'));
-        assert.ok(!classes.includes('w-full'));
-        assert.ok(classes.includes('h-8'));
+        assert.ok(classes.includes('w-full'));
+        assert.ok(classes.includes('min-h-11'));
         assert.ok(!classes.includes('col-span-full'));
         assert.ok(!classes.includes('ml-auto'));
     }
@@ -413,8 +412,8 @@ test('dashboard cards render only actions appropriate to due date and payment mo
             (prop) =>
                 prop.type === 6 &&
                 prop.name === 'class' &&
-                prop.value.content.includes('h-8') &&
-                !prop.value.content.includes('w-full'),
+                prop.value.content.includes('min-h-11') &&
+                prop.value.content.includes('w-full'),
         ),
     );
 
@@ -441,7 +440,7 @@ test('dashboard lists share equal desktop columns and independent pagers', () =>
         /grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2/,
     );
     assert.match(page, /:items="dashboard.credits_debts.arrears"/);
-    assert.match(page, /:items="dashboard.pending_actions.items"/);
+    assert.match(page, /:items="dashboard.upcoming_events.items"/);
     assert.equal((page.match(/<DashboardPager/g) ?? []).length, 2);
     assert.match(
         page,

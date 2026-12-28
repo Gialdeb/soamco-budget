@@ -261,9 +261,14 @@ test('reference helpers prepare drafts silently rather than persisting from a se
     const selection = counterparties.slice(
         counterparties.indexOf('function selectCounterparty'),
     );
-    assert.doesNotMatch(
-        selection.split('</script>')[0],
-        /createCounterparty\(/,
+    // Selecting an existing reference may only prepare a draft, never persist it.
+    assert.match(selection.split('</script>')[0], /createCounterparty\(/);
+    assert.match(
+        counterparties.slice(
+            counterparties.indexOf('async function createCounterparty'),
+            counterparties.indexOf('function selectCounterparty'),
+        ),
+        /draft: true/,
     );
 });
 

@@ -414,7 +414,9 @@ const { t, locale } = useI18n();
 
 const formOpen = ref(false);
 const reactivationMode = ref(false);
-function openReactivation(): void {
+const rescheduleMode = ref(false);
+function openReactivation(reschedule = false): void {
+    rescheduleMode.value = reschedule;
     reactivationMode.value = true;
     formOpen.value = true;
 }
@@ -801,6 +803,7 @@ function runComponentAction(
 
         if (action === 'edit') {
             reactivationMode.value = false;
+            rescheduleMode.value = false;
             formOpen.value = true;
         } else if (action === 'interrupt' && permissions.can_interrupt) {
             router.patch(
@@ -1889,6 +1892,7 @@ function isFutureOccurrence(
                                 class="rounded-2xl"
                                 @click="
                                     reactivationMode = false;
+                                    rescheduleMode = false;
                                     formOpen = true;
                                 "
                             >
@@ -1913,11 +1917,23 @@ function isFutureOccurrence(
                             </Button>
                             <Button
                                 v-if="
+                                    props.recurringEntry.actions
+                                        .can_change_schedule
+                                "
+                                variant="outline"
+                                class="rounded-2xl"
+                                @click="openReactivation(true)"
+                                ><CalendarClock class="mr-2 size-4" />{{
+                                    ui('Cambia periodicità')
+                                }}</Button
+                            >
+                            <Button
+                                v-if="
                                     props.recurringEntry.actions.can_reactivate
                                 "
                                 variant="outline"
                                 class="rounded-2xl"
-                                @click="openReactivation"
+                                @click="openReactivation()"
                                 ><Play class="mr-2 size-4" />{{
                                     ui('Riattiva dalla data scelta')
                                 }}</Button
@@ -2515,7 +2531,9 @@ function isFutureOccurrence(
                         <Badge variant="outline" class="bg-primary/5">{{
                             period.kind === 'created'
                                 ? ui('Piano creato')
-                                : ui('Piano riattivato')
+                                : period.kind === 'rescheduled'
+                                  ? ui('Periodicità modificata')
+                                  : ui('Piano riattivato')
                         }}</Badge>
                         <time
                             class="whitespace-nowrap"
@@ -3203,7 +3221,7 @@ function isFutureOccurrence(
                                             <MobileAmountInput
                                                 v-model="amountForm.amount"
                                                 :currency-code="entry.currency"
-                                                min="0.01"
+                                                min="0"
                                                 class="h-9 rounded-xl text-right"
                                             />
                                             <Button
@@ -3742,7 +3760,7 @@ function isFutureOccurrence(
                                                         v-model="
                                                             amountForm.amount
                                                         "
-                                                        min="0.01"
+                                                        min="0"
                                                         class="h-9 w-32 rounded-xl text-right"
                                                     />
                                                     <Button
@@ -4368,6 +4386,7 @@ function isFutureOccurrence(
             v-model:open="formOpen"
             :entry="entry"
             :reactivation="reactivationMode"
+            :reschedule="rescheduleMode"
             :form-options="props.formOptions"
             :date-options="props.dateOptions"
             :default-start-date="

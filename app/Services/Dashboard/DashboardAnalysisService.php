@@ -29,7 +29,7 @@ class DashboardAnalysisService
         $selectedPoint = collect($timeline)->firstWhere('is_selected', true) ?? $timeline[0];
         $selectedPeriod = CarbonImmutable::create($selectedPoint['year'], $selectedPoint['month'], 1, 0, 0, 0, config('app.timezone'));
         $openForecastOccurrences = RecurringEntryOccurrence::query()->openObligations()
-            ->whereBetween('expected_date', [$selectedPeriod->toDateString(), $selectedPeriod->endOfMonth()->toDateString()])
+            ->whereDate('expected_date', '>=', $selectedPeriod->toDateString())->whereDate('expected_date', '<=', $selectedPeriod->endOfMonth()->toDateString())
             ->whereHas('recurringEntry', fn (Builder $query) => $query->whereIn('account_id', $accountContext['account_ids'])->whereIn('user_id', $accountContext['owner_ids']))
             ->with('recurringEntry')->get();
         $detailTimeline = $this->timeline(
@@ -117,7 +117,7 @@ class DashboardAnalysisService
                 TransactionKindEnum::SCHEDULED->value,
             ])
             ->where('is_transfer', false)
-            ->whereBetween('transaction_date', [$start->toDateString(), $end->toDateString()])
+            ->whereDate('transaction_date', '>=', $start->toDateString())->whereDate('transaction_date', '<=', $end->toDateString())
             ->where(fn (Builder $query): Builder => $query->whereNull('tracked_item_id')->orWhereHas('trackedItem', fn (Builder $tracked): Builder => $tracked->whereIn('user_id', $ownerIds)))
             ->get(['id', 'transaction_date', 'direction', 'amount', 'currency', 'currency_code', 'base_currency_code', 'converted_base_amount']);
 
@@ -125,7 +125,7 @@ class DashboardAnalysisService
             ->whereIn('status', [RecurringOccurrenceStatusEnum::PENDING->value, RecurringOccurrenceStatusEnum::GENERATED->value])
             ->whereNull('matched_transaction_id')
             ->whereNull('converted_transaction_id')
-            ->whereBetween('expected_date', [$start->toDateString(), $end->toDateString()])
+            ->whereDate('expected_date', '>=', $start->toDateString())->whereDate('expected_date', '<=', $end->toDateString())
             ->whereHas('recurringEntry', function (Builder $query) use ($accountIds, $ownerIds): void {
                 $query->whereIn('account_id', $accountIds)
                     ->where(fn (Builder $tracked): Builder => $tracked->whereNull('tracked_item_id')->orWhereHas('trackedItem', fn (Builder $item): Builder => $item->whereIn('user_id', $ownerIds)));
@@ -137,13 +137,13 @@ class DashboardAnalysisService
             ->whereIn('account_id', $accountIds)
             ->whereIn('status', [ScheduledEntryStatusEnum::PLANNED->value, ScheduledEntryStatusEnum::DUE->value])
             ->whereNull('matched_transaction_id')
-            ->whereBetween('scheduled_date', [$start->toDateString(), $end->toDateString()])
+            ->whereDate('scheduled_date', '>=', $start->toDateString())->whereDate('scheduled_date', '<=', $end->toDateString())
             ->where(fn (Builder $query): Builder => $query->whereNull('tracked_item_id')->orWhereHas('trackedItem', fn (Builder $tracked): Builder => $tracked->whereIn('user_id', $ownerIds)))
             ->get(['id', 'scheduled_date', 'direction', 'expected_amount', 'currency']);
 
         $creditDebts = CreditDebtItem::query()
             ->whereIn('account_id', $accountIds)
-            ->whereBetween('due_date', [$start->toDateString(), $end->toDateString()])
+            ->whereDate('due_date', '>=', $start->toDateString())->whereDate('due_date', '<=', $end->toDateString())
             ->withSum('payments as paid_amount_sum', 'amount')
             ->get(['id', 'type', 'total_amount', 'currency_code', 'due_date']);
 

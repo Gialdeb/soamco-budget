@@ -1218,6 +1218,7 @@ onBeforeUnmount(() => accountSelectorObserver?.disconnect());
                         :items="dashboard.upcoming_events.items"
                         stable-layout
                         compact-controls
+                        natural-mobile
                         :label="t('dashboard.analysis.upcomingEvents')"
                         class="mt-4"
                     >

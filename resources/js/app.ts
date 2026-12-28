@@ -1,4 +1,4 @@
-import { createInertiaApp } from '@inertiajs/vue3';
+import { createInertiaApp, router } from '@inertiajs/vue3';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { createNotivue } from 'notivue';
 import 'notivue/notification.css';
@@ -18,6 +18,7 @@ import { notifyPwaUpdateAvailable } from '@/composables/usePwa';
 import { createAppI18n } from '@/i18n';
 import { initializeAnalytics } from '@/lib/analytics';
 import { notificationConfig } from '@/lib/notification-config.js';
+import { watchPushRegistration } from '@/lib/push-resync';
 import { initializeSessionIsolation } from '@/lib/session-isolation';
 import {
     destroy as destroyPushTokenAction,
@@ -126,19 +127,27 @@ createInertiaApp({
 initializeTheme();
 initializeAppTouchGuards();
 
-async function initializePushAfterRender(pageProps: {
+type PushPageProps = {
     auth?: { user?: { locale?: string } | null };
     features?: { push_notifications_enabled?: boolean };
-}): Promise<void> {
+};
+
+async function initializePushAfterRender(
+    initialPageProps: PushPageProps,
+): Promise<void> {
+    let pageProps = initialPageProps;
+
+    router.on('navigate', (event) => {
+        pageProps = event.detail.page.props as PushPageProps;
+    });
+
     try {
         const {
             cleanupLegacyFirebaseMessagingServiceWorker,
             initializeForegroundPushNotifications,
             synchronizeCurrentBrowserPushRegistration,
         } = await import('@/lib/push-notifications');
-        const results = await Promise.allSettled([
-            cleanupLegacyFirebaseMessagingServiceWorker(),
-            initializeForegroundPushNotifications(),
+        const synchronize = () =>
             synchronizeCurrentBrowserPushRegistration({
                 isAuthenticated: pageProps.auth?.user != null,
                 featureEnabled:
@@ -147,8 +156,13 @@ async function initializePushAfterRender(pageProps: {
                 storeUrl: storePushTokenAction().url,
                 statusUrl: pushTokenStatusAction().url,
                 destroyUrl: destroyPushTokenAction().url,
-            }),
+            });
+        const results = await Promise.allSettled([
+            cleanupLegacyFirebaseMessagingServiceWorker(),
+            initializeForegroundPushNotifications(),
+            synchronize(),
         ]);
+        watchPushRegistration(synchronize);
 
         if (results.some((result) => result.status === 'rejected')) {
             console.warn('[push] post-render initialization skipped');

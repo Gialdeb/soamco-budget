@@ -38,7 +38,7 @@ class StoreRecurringEntryManualCostRequest extends FormRequest
             }
             $entry = $this->route('recurringEntry');
             $cost = $this->route('manualCost');
-            $duplicate = $entry->manualCosts()->where('date', $this->input('date'))
+            $duplicate = $entry->manualCosts()->whereDate('date', $this->input('date'))
                 ->where('amount', $this->input('amount'))->where('currency', $entry->currency)
                 ->when($cost instanceof RecurringEntryManualCost, fn ($query) => $query->whereKeyNot($cost->id))
                 ->exists();

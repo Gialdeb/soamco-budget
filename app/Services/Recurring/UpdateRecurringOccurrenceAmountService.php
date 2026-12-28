@@ -78,7 +78,16 @@ class UpdateRecurringOccurrenceAmountService
                 throw ValidationException::withMessages(['amount' => __('salary.composition_locked')]);
             }
 
-            $transaction = $this->lockedConvertedTransaction($lockedOccurrence);
+            $linkedTransaction = $lockedOccurrence->converted_transaction_id === null ? null : Transaction::query()
+                ->with('refundTransaction')->lockForUpdate()->findOrFail($lockedOccurrence->converted_transaction_id);
+            $hasRefund = $linkedTransaction?->refundTransaction !== null;
+            if ($hasRefund && ($linkedTransaction->recurring_entry_occurrence_id !== $lockedOccurrence->id
+                || $lockedOccurrence->paymentAllocations()->exists()
+                || $lockedOccurrence->sharedExpenseLedgerEntry()->exists()
+                || $lockedOccurrence->personalSettlementTransactions()->count() !== 1)) {
+                throw ValidationException::withMessages(['amount' => __('transactions.validation.recurring_occurrence_amount_locked')]);
+            }
+            $transaction = $hasRefund ? null : $this->lockedConvertedTransaction($lockedOccurrence);
             $history = app(ManageOccurrencePaymentService::class);
             $before = $history->snapshot($lockedOccurrence);
             $effectiveDate = $transaction?->transaction_date?->toDateString()
@@ -100,9 +109,14 @@ class UpdateRecurringOccurrenceAmountService
                 ];
             }
 
+            $isZero = $normalizedAmount === 0.0;
+            // These corrections change what is owed, not the forecast or the recorded accounting.
+            $correctsObligation = $hasRefund || $isZero
+                || ($transaction === null && $lockedOccurrence->payment_actual_amount !== null);
+
             $lockedOccurrence->forceFill([
                 ...$sharedAttributes,
-                ...($transaction === null ? ['expected_amount' => $normalizedAmount] : ['payment_actual_amount' => $normalizedAmount, 'payment_actual_date' => $transaction->transaction_date]),
+                ...($correctsObligation ? ['payment_actual_amount' => $normalizedAmount] : ($transaction === null ? ['expected_amount' => $normalizedAmount] : ['payment_actual_amount' => $normalizedAmount, 'payment_actual_date' => $transaction->transaction_date])),
                 'amount_confirmed_at' => now(),
             ])->save();
 
@@ -115,7 +129,7 @@ class UpdateRecurringOccurrenceAmountService
                 $salaryDetail->update(['base_expected_amount' => $base / 100, 'is_overridden' => true]);
             }
 
-            if ($transaction instanceof Transaction) {
+            if ($transaction instanceof Transaction && ! $isZero) {
                 $account = $transaction->account()
                     ->with('user:id,base_currency_code')
                     ->firstOrFail();
@@ -137,6 +151,10 @@ class UpdateRecurringOccurrenceAmountService
                 if ($salaryDetail === null) {
                     $lockedOccurrence->refresh()->synchronizeSettlementState();
                 }
+            }
+
+            if ($correctsObligation) {
+                $lockedOccurrence->refresh()->synchronizeSettlementState();
             }
 
             $history->recordChange($lockedOccurrence, $actor, $before, $transaction === null ? 'forecast' : 'correct');
@@ -172,7 +190,7 @@ class UpdateRecurringOccurrenceAmountService
             RecurringOccurrenceStatusEnum::GENERATED,
         ], true);
         $canUpdateCompletedOccurrence = $occurrence->status === RecurringOccurrenceStatusEnum::COMPLETED
-            && $occurrence->converted_transaction_id !== null;
+            && ($occurrence->converted_transaction_id !== null || $occurrence->payment_actual_amount !== null);
 
         if (! $canUpdatePendingOccurrence && ! $canUpdateCompletedOccurrence) {
             throw ValidationException::withMessages([

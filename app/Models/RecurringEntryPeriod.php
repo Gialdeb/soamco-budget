@@ -18,4 +18,12 @@ class RecurringEntryPeriod extends Model
     {
         return $this->belongsTo(RecurringEntry::class);
     }
+
+    /** Kinds whose terms and start date drive generation instead of the plan's own. */
+    public const OWN_SCHEDULE_KINDS = ['reactivated', 'rescheduled'];
+
+    public function hasOwnSchedule(): bool
+    {
+        return in_array($this->kind, self::OWN_SCHEDULE_KINDS, true);
+    }
 }

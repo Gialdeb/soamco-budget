@@ -19,6 +19,7 @@ use App\Enums\TransactionDirectionEnum;
 use App\Enums\TransactionKindEnum;
 use App\Enums\TransactionSourceTypeEnum;
 use App\Enums\TransactionStatusEnum;
+use App\Http\Controllers\DashboardController;
 use App\Models\Account;
 use App\Models\AccountBalanceSnapshot;
 use App\Models\AccountMembership;
@@ -43,6 +44,7 @@ use App\Services\UserProvisioningService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Grammars\PostgresGrammar;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -2452,4 +2454,27 @@ test('upcoming widget filters scheduled statuses across month boundaries', funct
     $this->actingAs($user)->get(route('dashboard', ['year' => 2026, 'month' => 10]))
         ->assertSuccessful()->assertInertia(fn (Assert $page) => $page
         ->where('dashboard.upcoming_events.items', fn ($items): bool => collect($items)->pluck('id')->sort()->values()->all() === collect($expected)->sort()->values()->all()));
+});
+
+test('dashboard legacy renders the legacy page without quick start where the route is registered', function () {
+    $user = User::factory()->create();
+    seedDashboardFixture($user);
+
+    Route::middleware(['web', 'auth'])->get('_test/dashboard-legacy', [DashboardController::class, 'legacy']);
+
+    $this->actingAs($user)
+        ->get('/_test/dashboard-legacy?year=2025&month=3')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('dashboard/DashboardLegacy')
+            ->where('quick_start.show', false)
+            ->where('dashboard.filters.year', 2025)
+            ->where('dashboard.filters.month', 3)
+            ->has('dashboard.monthly_recap'));
+
+    $account = $user->accounts()->firstOrFail();
+
+    $this->get('/_test/dashboard-legacy?year=2025&month=3&account_uuid='.$account->uuid)
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('dashboard.filters.account_uuid', $account->uuid));
 });

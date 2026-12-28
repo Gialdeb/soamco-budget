@@ -4,6 +4,7 @@ namespace App\Services\Recurring;
 
 use App\Models\RecurringEntry;
 use App\Models\RecurringEntryOccurrence;
+use App\Models\RecurringEntryPeriod;
 use App\Models\RecurringPlanRefundPayment;
 use App\Models\Transaction;
 use App\Services\UserYearCreationPolicy;
@@ -21,7 +22,7 @@ class RecurringEntryDetailReadService
     /** @return array<string, mixed> */
     public function summary(RecurringEntry $entry, ?Collection $owners = null): array
     {
-        $progressOffset = $owners !== null ? null : $entry->periods()->where('kind', 'reactivated')->reorder('id', 'desc')->first()?->sequence_offset;
+        $progressOffset = $owners !== null ? null : $entry->periods()->whereIn('kind', RecurringEntryPeriod::OWN_SCHEDULE_KINDS)->reorder('id', 'desc')->first()?->sequence_offset;
         $summary = ['current_period_settled_occurrences' => $progressOffset === null ? null : 0, 'total_occurrences' => 0, 'settled_occurrences' => 0, 'pending_occurrences' => 0,
             'converted_occurrences' => 0, 'converted_amount' => 0, 'remaining_amount' => 0,
             'paid_count' => 0, 'paid_amount' => 0, 'paid_year' => $entry->entry_type?->value === 'installment' ? null : today()->year,
@@ -214,7 +215,7 @@ class RecurringEntryDetailReadService
             if ($ownedRows->isEmpty()) {
                 continue;
             }
-            $openIds = $owner->occurrences()->openObligations()->whereKey($ownedRows->modelKeys())->pluck('id');
+            $openIds = $owner->occurrences()->openObligations(includeNotYetDue: true)->whereKey($ownedRows->modelKeys())->pluck('id');
             $latest = $owner->occurrences()->whereNotNull('converted_transaction_id')->orderByRaw('COALESCE(due_date, expected_date) desc')->orderByDesc('sequence_number')->orderByDesc('id')->value('id');
             foreach ($ownedRows as $row) {
                 $row->setRelation('recurringEntry', $owner);

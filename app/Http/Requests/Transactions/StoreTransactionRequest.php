@@ -3,7 +3,6 @@
 namespace App\Http\Requests\Transactions;
 
 use App\Concerns\CanonicalTrackedItemInputs;
-use App\Enums\CategoryDirectionTypeEnum;
 use App\Enums\CategoryGroupTypeEnum;
 use App\Enums\TransactionDirectionEnum;
 use App\Enums\TransactionKindEnum;
@@ -21,6 +20,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
 
 class StoreTransactionRequest extends FormRequest
@@ -249,7 +249,7 @@ class StoreTransactionRequest extends FormRequest
                 ? (float) $routeTransaction->amount
                 : ($this->filled('amount') ? (float) $this->input('amount') : null),
             'desired_balance' => $this->filled('desired_balance')
-                ? round((float) $this->input('desired_balance'), 2)
+                ? (is_numeric($this->input('desired_balance')) ? round((float) $this->input('desired_balance'), 2) : $this->input('desired_balance'))
                 : null,
             'tracked_item_uuid' => $trackedItemUuid,
             'tracked_item_id' => $this->input('type_key') === CategoryGroupTypeEnum::TRANSFER->value
@@ -304,12 +304,8 @@ class StoreTransactionRequest extends FormRequest
             $user = $this->user();
             $accessibleAccounts = app(AccessibleAccountsQuery::class);
 
-            // Skip advanced validation if basic field validation already failed
-            if ($validator->errors()->has(['transaction_day', 'selected_date', 'type_key', 'amount', 'desired_balance'])) {
-                return;
-            }
-
-            if ($this->boolean('is_shared_expense') && ! $validator->errors()->has([
+            if ($this->boolean('is_shared_expense') && ! $validator->errors()->hasAny([
+                'amount',
                 'shared_expense_counterparty_uuid',
                 'shared_expense_paid_by',
                 'shared_expense_my_share',
@@ -342,7 +338,6 @@ class StoreTransactionRequest extends FormRequest
                 return;
             }
             $date = (string) $this->input('transaction_date');
-            $routeYear = (int) $this->route('year');
             $routeMonth = (int) $this->route('month');
 
             // Date and year validation
@@ -352,26 +347,6 @@ class StoreTransactionRequest extends FormRequest
                     $date,
                     'transaction_date'
                 );
-
-                try {
-                    $parsedDate = CarbonImmutable::parse($date);
-
-                    if (
-                        $this->input('type_key') !== self::MOVE_TYPE_KEY
-                        && ! $this->isRecurringDateCorrection()
-                        && (
-                            $parsedDate->year !== $routeYear
-                            || (! $this->filled('selected_date') && $parsedDate->month !== $routeMonth)
-                        )
-                    ) {
-                        $validator->errors()->add(
-                            'transaction_date',
-                            __('ui.the_transaction_date_must_remain_in_the_displayed_month_b0669928')
-                        );
-                    }
-                } catch (\Throwable) {
-                    $validator->errors()->add('transaction_date', __('ui.the_transaction_date_must_be_valid_bc141f00'));
-                }
             }
 
             $account = null;
@@ -517,23 +492,7 @@ class StoreTransactionRequest extends FormRequest
                 );
             }
 
-            if (
-                $category->group_type === null
-                && $category->direction_type?->value !== null
-                && $category->direction_type->value !== $this->resolvedDirectionFromTypeKey()
-            ) {
-                $validator->errors()->add(
-                    'category_uuid',
-                    __('transactions.validation.category_type_mismatch')
-                );
-            }
-
-            $categoryTypeKey = $category->group_type?->value
-                ?? ($category->direction_type?->value === CategoryDirectionTypeEnum::INCOME->value
-                    ? CategoryGroupTypeEnum::INCOME->value
-                    : CategoryGroupTypeEnum::EXPENSE->value);
-
-            if ($categoryTypeKey !== $this->input('type_key')) {
+            if ($category->group_type->value !== $this->input('type_key')) {
                 $validator->errors()->add(
                     'category_uuid',
                     __('ui.the_selected_category_does_not_belong_to_the_chosen_type_4efc985f')
@@ -612,15 +571,6 @@ class StoreTransactionRequest extends FormRequest
         });
     }
 
-    public function resolvedDirectionFromTypeKey(): string
-    {
-        return match ($this->input('type_key')) {
-            CategoryGroupTypeEnum::INCOME->value => CategoryDirectionTypeEnum::INCOME->value,
-            CategoryGroupTypeEnum::TRANSFER->value => CategoryDirectionTypeEnum::TRANSFER->value,
-            default => CategoryDirectionTypeEnum::EXPENSE->value,
-        };
-    }
-
     private function isRecurringDateCorrection(): bool
     {
         $transaction = $this->resolvedRouteTransaction();
@@ -643,24 +593,17 @@ class StoreTransactionRequest extends FormRequest
 
     private function isMoveTransactionEligible(Transaction $transaction): bool
     {
-        $transactionKind = $transaction->kind instanceof TransactionKindEnum
-            ? $transaction->kind->value
-            : ($transaction->kind !== null ? (string) $transaction->kind : null);
-        $transactionGroupType = $transaction->category()->value('group_type');
-        $transactionTypeKey = $transactionGroupType instanceof CategoryGroupTypeEnum
-            ? $transactionGroupType->value
-            : ($transactionGroupType !== null
-                ? (string) $transactionGroupType
-                : ($transaction->direction === TransactionDirectionEnum::INCOME
-                    ? CategoryGroupTypeEnum::INCOME->value
-                    : CategoryGroupTypeEnum::EXPENSE->value));
+        $transactionTypeKey = $transaction->category()->first()?->group_type?->value
+            ?? ($transaction->direction === TransactionDirectionEnum::INCOME
+                ? CategoryGroupTypeEnum::INCOME->value
+                : CategoryGroupTypeEnum::EXPENSE->value);
 
         return ! $transaction->is_transfer
-            && ! in_array($transactionKind, [
-                TransactionKindEnum::SCHEDULED->value,
-                TransactionKindEnum::OPENING_BALANCE->value,
-                TransactionKindEnum::BALANCE_ADJUSTMENT->value,
-                TransactionKindEnum::REFUND->value,
+            && ! in_array($transaction->kind, [
+                TransactionKindEnum::SCHEDULED,
+                TransactionKindEnum::OPENING_BALANCE,
+                TransactionKindEnum::BALANCE_ADJUSTMENT,
+                TransactionKindEnum::REFUND,
             ], true)
             && $transaction->recurring_entry_occurrence_id === null
             && in_array($transactionTypeKey, self::MOVE_ELIGIBLE_TYPE_KEYS, true);
@@ -671,17 +614,6 @@ class StoreTransactionRequest extends FormRequest
     {
         $routeValue = $this->route('transaction');
 
-        if ($routeValue instanceof Transaction) {
-            return $routeValue;
-        }
-
-        if (is_string($routeValue) && $routeValue !== '') {
-            return Transaction::query()
-                ->with('category')
-                ->where('uuid', $routeValue)
-                ->first();
-        }
-
-        return null;
+        return $routeValue instanceof Transaction ? $routeValue : null;
     }
 }

@@ -258,3 +258,11 @@ test('only the body scrolls while actions remain outside it at every step', () =
         );
     }
 });
+
+test('later steps compact the summary on phones so the fields stay in view', () => {
+    assert.match(source, /'max-sm:sr-only': step > 0/);
+    assert.match(
+        source,
+        /max-sm:\[&>div:nth-child\(n\+3\)\]:hidden':\s*step > 0/,
+    );
+});

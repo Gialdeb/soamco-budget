@@ -141,7 +141,11 @@ class RecurringEntryOccurrence extends Model
             ->whereIn('status', [RecurringOccurrenceStatusEnum::PENDING->value, RecurringOccurrenceStatusEnum::GENERATED->value]);
     }
 
-    public function scopeOpenObligations(Builder $query): Builder
+    /**
+     * Obligations that still have an amount to pay. Only matured ones are owed,
+     * but a payment can also be recorded ahead of the due date.
+     */
+    public function scopeOpenObligations(Builder $query, bool $includeNotYetDue = false): Builder
     {
         $allocated = RecurringOccurrencePaymentAllocation::query()->valid()
             ->selectRaw('COALESCE(SUM(amount_cents), 0)')
@@ -164,10 +168,10 @@ class RecurringEntryOccurrence extends Model
             ->whereIn('status', ['pending', 'generated', 'refunded'])
             ->whereRaw('ROUND('.'COALESCE('.$this->qualifyColumn('payment_actual_amount').', '.$this->qualifyColumn('expected_amount').') * 100) > ('.$allocated->toSql().') + ('.$external->toSql().') + ('.$personal->toSql().')', [...$allocated->getBindings(), ...$external->getBindings(), ...$personal->getBindings()])
             ->where('expected_amount', '>', 0)
-            ->where(function (Builder $dates): void {
+            ->when(! $includeNotYetDue, fn (Builder $query) => $query->where(function (Builder $dates): void {
                 $dates->whereDate('due_date', '<=', today())
                     ->orWhere(fn (Builder $fallback) => $fallback->whereNull('due_date')->whereDate('expected_date', '<=', today()));
-            });
+            }));
     }
 
     public function paymentAllocations(): HasMany

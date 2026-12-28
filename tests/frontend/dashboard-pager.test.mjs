@@ -201,6 +201,7 @@ function mount(items, reducedMotion = false, geometry = {}) {
                     compactMobile: geometry.compactMobile,
                     compactControls: geometry.compactControls,
                     stableLayout: geometry.stableLayout,
+                    naturalMobile: geometry.naturalMobile,
                 },
                 {
                     default: ({ item }) =>
@@ -494,6 +495,262 @@ test('upcoming compact controls keep variable-height pages stable on every scree
         view.viewport().props.onScrollPassive();
         await settle();
         assert.equal(view.viewport().props.style.height, height);
+        view.app.unmount();
+    }
+});
+
+test('upcoming mobile pagination retains original grouping and controls without internal scrolling', async () => {
+    const geometry = {
+        heights: [100, 100, 100, 100],
+        desktop: false,
+        screenHeight: 800,
+        stableLayout: true,
+        compactControls: true,
+    };
+    const original = mount([1, 2, 3, 4], false, geometry);
+    await settle();
+    const view = mount([1, 2, 3, 4], false, {
+        ...geometry,
+        naturalMobile: true,
+    });
+    await settle();
+    const counts = (instance) =>
+        instance
+            .groups()
+            .map(
+                (group) =>
+                    group.children.filter(
+                        (node) => node.props['data-pager-item'] !== undefined,
+                    ).length,
+            );
+    assert.deepEqual(counts(view), counts(original));
+    assert.deepEqual(counts(view), [3, 1]);
+    assert.equal(view.buttons().length, original.buttons().length);
+    assert.equal(view.buttons().length, 2);
+    assert.equal(view.viewport().props.style.height, undefined);
+    assert.match(view.viewport().props.class, /block overflow-visible/);
+    assert.doesNotMatch(
+        view.viewport().props.class,
+        /(?<!lg:)\boverflow-[xy]-auto/,
+    );
+    assert.equal(view.groups()[0].props.inert, false);
+    assert.match(view.groups()[1].props.class, /absolute/);
+    assert.match(view.groups()[1].props.class, /h-0 overflow-clip/);
+    view.buttons().at(-1).props.onClick();
+    await settle();
+    assert.equal(view.groups()[1].props.inert, false);
+    assert.doesNotMatch(view.groups()[1].props.class, /invisible/);
+    assert.match(view.groups()[0].props.class, /invisible/);
+    assert.equal(view.viewport().props.style.height, undefined);
+    assert.equal(view.buttons().at(-1).props.disabled, true);
+    view.viewport().props.onScrollPassive();
+    await settle();
+    assert.equal(view.groups()[1].props.inert, false);
+    view.buttons()[0].props.onClick();
+    await settle();
+    assert.equal(view.groups()[0].props.inert, false);
+    assert.equal(view.buttons()[0].props.disabled, true);
+    original.app.unmount();
+    view.app.unmount();
+});
+
+test('cards taller than the mobile viewport remain unclipped on the active page', async () => {
+    const view = mount([1, 2], false, {
+        heights: [700, 600],
+        desktop: false,
+        naturalMobile: true,
+        compactControls: true,
+    });
+    await settle();
+    assert.equal(view.groups().length, 2);
+    assert.equal(view.viewport().props.style.height, undefined);
+    assert.doesNotMatch(view.groups()[0].props.class, /overflow-clip/);
+    view.buttons().at(-1).props.onClick();
+    await settle();
+    assert.equal(view.viewport().props.style.height, undefined);
+    assert.doesNotMatch(view.groups()[1].props.class, /overflow-clip/);
+    view.app.unmount();
+});
+
+test('natural mobile pages preserve desktop pagination across breakpoint changes', async () => {
+    const geometry = {
+        heights: [180, 100, 160, 80],
+        desktop: true,
+        naturalMobile: true,
+        stableLayout: true,
+        compactControls: true,
+    };
+    const view = mount([1, 2, 3, 4], false, geometry);
+    await settle();
+    const desktopHeight = view.viewport().props.style.height;
+    const desktopPages = view.groups().length;
+    view.buttons().at(-1).props.onClick();
+    await settle();
+    assert.equal(view.viewport().lastScroll.left, 400);
+    geometry.desktop = false;
+    view.observers[0].callback();
+    await settle();
+    assert.ok(view.groups().length > 1);
+    assert.equal(view.viewport().props.style.height, undefined);
+    assert.equal(view.groups().filter((group) => !group.props.inert).length, 1);
+    geometry.desktop = true;
+    view.observers[0].callback();
+    await settle();
+    assert.equal(view.groups().length, desktopPages);
+    assert.equal(view.viewport().props.style.height, desktopHeight);
+    assert.ok(
+        view.groups().every((group) => !group.props.class.includes('absolute')),
+    );
+    view.app.unmount();
+});
+
+test('natural mobile mode is enabled only for the upcoming events widget', () => {
+    const page = readFileSync(
+        new URL(
+            '../../resources/js/pages/dashboard/Analysis.vue',
+            import.meta.url,
+        ),
+        'utf8',
+    );
+    assert.equal((page.match(/natural-mobile/g) ?? []).length, 1);
+    assert.match(
+        page,
+        /:items="dashboard\.upcoming_events\.items"[\s\S]*?natural-mobile/,
+    );
+});
+
+function touchEvent(
+    x,
+    y,
+    { touches = true, interactive = false, identifier = 1 } = {},
+) {
+    const point = { identifier, clientX: x, clientY: y };
+
+    return {
+        target: { closest: () => (interactive ? {} : null) },
+        touches: touches ? [point] : [],
+        changedTouches: [point],
+        preventDefault() {
+            assert.fail(
+                'Swipe listeners must never prevent dashboard scrolling or button taps',
+            );
+        },
+    };
+}
+
+function swipe(view, startX, startY, endX, endY, options = {}) {
+    view.viewport().props.onTouchstartPassive(
+        touchEvent(startX, startY, options),
+    );
+    view.viewport().props.onTouchmovePassive(touchEvent(endX, endY, options));
+    view.viewport().props.onTouchendPassive(
+        touchEvent(endX, endY, { ...options, touches: false }),
+    );
+}
+
+const swipeGeometry = {
+    heights: [180, 180, 180],
+    desktop: false,
+    naturalMobile: true,
+    stableLayout: true,
+    compactControls: true,
+};
+const currentGroup = (view) =>
+    view.groups().findIndex((group) => !group.props.inert);
+
+test('mobile horizontal swipes change the existing page without moving cards or exceeding page limits', async () => {
+    const view = mount([1, 2, 3], false, swipeGeometry);
+    await settle();
+    assert.equal(currentGroup(view), 0);
+    swipe(view, 100, 100, 220, 105);
+    await settle();
+    assert.equal(currentGroup(view), 0);
+    swipe(view, 220, 100, 100, 105);
+    await settle();
+    assert.equal(currentGroup(view), 1);
+    assert.equal(view.viewport().props.style.height, undefined);
+    assert.equal(view.viewport().lastScroll, undefined);
+    swipe(view, 220, 100, 100, 105);
+    await settle();
+    assert.equal(currentGroup(view), 2);
+    swipe(view, 220, 100, 100, 105);
+    await settle();
+    assert.equal(currentGroup(view), 2);
+    assert.equal(view.buttons().at(-1).props.disabled, true);
+    swipe(view, 100, 100, 220, 105);
+    await settle();
+    assert.equal(currentGroup(view), 1);
+    view.buttons()[0].props.onClick();
+    await settle();
+    assert.equal(currentGroup(view), 0);
+    view.app.unmount();
+});
+
+test('vertical diagonal short cancelled and multitouch gestures never paginate mobile cards', async () => {
+    const view = mount([1, 2, 3], false, swipeGeometry);
+    await settle();
+
+    for (const end of [
+        [195, 220],
+        [120, 160],
+        [170, 105],
+    ]) {
+        swipe(view, 200, 100, ...end);
+        await settle();
+        assert.equal(currentGroup(view), 0);
+    }
+
+    view.viewport().props.onTouchstartPassive(touchEvent(200, 100));
+    view.viewport().props.onTouchmovePassive(touchEvent(198, 120));
+    view.viewport().props.onTouchendPassive(
+        touchEvent(80, 105, { touches: false }),
+    );
+    await settle();
+    assert.equal(currentGroup(view), 0);
+    view.viewport().props.onTouchstartPassive(touchEvent(200, 100));
+    view.viewport().props.onTouchcancelPassive();
+    view.viewport().props.onTouchendPassive(
+        touchEvent(80, 100, { touches: false }),
+    );
+    await settle();
+    assert.equal(currentGroup(view), 0);
+    view.viewport().props.onTouchstartPassive(touchEvent(200, 100));
+    const pinch = touchEvent(180, 100);
+    pinch.touches.push({ identifier: 2, clientX: 50, clientY: 50 });
+    view.viewport().props.onTouchmovePassive(pinch);
+    view.viewport().props.onTouchendPassive(
+        touchEvent(80, 100, { touches: false }),
+    );
+    await settle();
+    assert.equal(currentGroup(view), 0);
+    view.app.unmount();
+});
+
+test('gestures starting on actions and links are ignored and ordinary taps do not change page', async () => {
+    const view = mount([1, 2, 3], false, swipeGeometry);
+    await settle();
+    swipe(view, 200, 100, 80, 105, { interactive: true });
+    swipe(view, 200, 100, 200, 100);
+    await settle();
+    assert.equal(currentGroup(view), 0);
+    assert.match(
+        source,
+        /closest\(\s*'button, a, input, select, textarea, \[role="button"\]/,
+    );
+    assert.doesNotMatch(source, /touch(?:start|move|end)\.prevent/);
+    view.app.unmount();
+});
+
+test('custom swipe detection does not change desktop or other dashboard pagers', async () => {
+    for (const geometry of [
+        { ...swipeGeometry, desktop: true },
+        { ...swipeGeometry, naturalMobile: false },
+    ]) {
+        const view = mount([1, 2, 3], false, geometry);
+        await settle();
+        swipe(view, 200, 100, 80, 105);
+        await settle();
+        assert.equal(currentGroup(view), 0);
         view.app.unmount();
     }
 });

@@ -109,12 +109,6 @@ class StoreImportRequest extends FormRequest
                 return;
             }
 
-            if ($format->type === ImportFormatTypeEnum::BANK_PDF) {
-                $validator->errors()->add('import_format_uuid', __('imports.validation.format_not_supported'));
-
-                return;
-            }
-
             $extension = mb_strtolower((string) $this->file('file')?->getClientOriginalExtension());
             $sourceType = $extension === 'xlsx' ? 'xlsx' : 'csv';
             $profile = ImportFormatProfile::fromSettings($format->settings);

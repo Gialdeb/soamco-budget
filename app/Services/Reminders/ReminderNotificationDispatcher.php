@@ -20,6 +20,7 @@ use Database\Seeders\CommunicationTemplateSeeder;
 use Database\Seeders\NotificationTopicSeeder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
@@ -94,7 +95,9 @@ class ReminderNotificationDispatcher
             ];
 
             $delivery = ReminderDelivery::query()
-                ->where($deliveryAttributes)
+                ->where(Arr::except($deliveryAttributes, ['due_date', 'delivery_date']))
+                ->whereDate('due_date', $deliveryAttributes['due_date'])
+                ->whereDate('delivery_date', $deliveryAttributes['delivery_date'])
                 ->first();
 
             if ($delivery instanceof ReminderDelivery) {
@@ -102,10 +105,11 @@ class ReminderNotificationDispatcher
             }
 
             try {
-                $delivery = ReminderDelivery::query()->create([
+                // The savepoint keeps PostgreSQL's outer transaction usable after a unique violation.
+                $delivery = ReminderDelivery::query()->withSavepointIfNeeded(fn (): ReminderDelivery => ReminderDelivery::query()->create([
                     ...$deliveryAttributes,
                     'notification_kind' => $notificationKind,
-                ]);
+                ]));
             } catch (QueryException) {
                 return ['status' => 'duplicate', 'pushed' => 0];
             }

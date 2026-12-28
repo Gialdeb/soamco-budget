@@ -8,6 +8,7 @@ use App\Models\Category;
 use App\Supports\CategoryHierarchy;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 class GenericCsvRowNormalizer
 {
@@ -74,7 +75,7 @@ class GenericCsvRowNormalizer
         }
 
         try {
-            return Carbon::createFromFormat('d/m/Y', $value)->format('Y-m-d');
+            return $this->parseDate($value)->format('Y-m-d');
         } catch (\Throwable) {
             $warnings[] = __('imports.validation.invalid_value_date', ['value' => $value]);
 
@@ -93,7 +94,7 @@ class GenericCsvRowNormalizer
         }
 
         try {
-            $date = Carbon::createFromFormat('d/m/Y', $value);
+            $date = $this->parseDate($value);
 
             if ($routeYear !== null && (int) $date->year !== $routeYear) {
                 $hasYearMismatch = true;
@@ -111,6 +112,20 @@ class GenericCsvRowNormalizer
 
             return null;
         }
+    }
+
+    /**
+     * Parse a d/m/Y date, rejecting days that would overflow into another month.
+     */
+    protected function parseDate(string $value): Carbon
+    {
+        $date = Carbon::createFromFormat('d/m/Y', $value);
+
+        if ((Carbon::getLastErrors()['warning_count'] ?? 0) > 0) {
+            throw new InvalidArgumentException('The date does not exist.');
+        }
+
+        return $date;
     }
 
     protected function normalizeType(?string $value, array &$errors): ?string
@@ -190,10 +205,6 @@ class GenericCsvRowNormalizer
             $sanitized = substr($sanitized, 1);
         }
 
-        if ($sanitized === '') {
-            return null;
-        }
-
         $commaCount = substr_count($sanitized, ',');
         $dotCount = substr_count($sanitized, '.');
 
@@ -239,7 +250,8 @@ class GenericCsvRowNormalizer
                 return $sign.$integerPart.'.'.$fractionalOrGroupedPart;
             }
 
-            if (strlen($fractionalOrGroupedPart) === 3 && preg_match('/^\d+$/', $integerPart) === 1) {
+            // A thousands group never starts with zero: "0,500" is not five hundred.
+            if (strlen($fractionalOrGroupedPart) === 3 && preg_match('/^[1-9]\d{0,2}$/', $integerPart) === 1) {
                 return $sign.$integerPart.$fractionalOrGroupedPart;
             }
 
@@ -260,22 +272,11 @@ class GenericCsvRowNormalizer
             return null;
         }
 
-        $prefixParts = array_slice($parts, 0, -1);
-        $validThousandsGrouping = $prefixParts !== []
-            && strlen($parts[0]) >= 1
-            && collect(array_slice($parts, 1))->every(
-                static fn (string $part): bool => strlen($part) === 3,
-            );
+        $validThousandsGrouping = collect(array_slice($parts, 1))->every(
+            static fn (string $part): bool => strlen($part) === 3,
+        );
 
-        if (strlen($lastPart) <= 2 && $validThousandsGrouping) {
-            return $sign.implode('', $prefixParts).'.'.$lastPart;
-        }
-
-        if (strlen($lastPart) === 3 && $validThousandsGrouping) {
-            return $sign.implode('', $parts);
-        }
-
-        return null;
+        return $validThousandsGrouping ? $sign.implode('', $parts) : null;
     }
 
     protected function normalizeWithSeparators(
@@ -310,13 +311,6 @@ class GenericCsvRowNormalizer
         }
 
         $plainIntegerPart = implode('', $groupedIntegerPart);
-
-        if (
-            preg_match('/^\d+$/', $plainIntegerPart) !== 1
-            || preg_match('/^\d+$/', $fractionalPart) !== 1
-        ) {
-            return null;
-        }
 
         return $sign.$plainIntegerPart.'.'.$fractionalPart;
     }

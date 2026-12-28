@@ -11,7 +11,10 @@ use App\Models\User;
 use App\Models\UserYear;
 use App\Services\Counterparties\CounterpartyBackfillService;
 use App\Services\Counterparties\CounterpartyPaymentService;
+use App\Services\CreditDebts\CreditDebtItemService;
+use App\Services\CreditDebts\CreditDebtPaymentService;
 use App\Services\Dashboard\MonthlyTransactionSheetService;
+use App\Services\Dashboard\TransactionRowActionService;
 use App\Services\Recurring\RecurringEntryPostingService;
 use App\Services\Recurring\TransactionRefundService;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -165,4 +168,36 @@ test('isolated row action browser fixture', function () {
     $canonical = $this->get(route('counterparties.show', $relation->uuid));
     $canonical->assertSuccessful();
     file_put_contents(getenv('TRANSACTION_ACTION_FIXTURE').'.canonical', json_encode($canonical->viewData('page'), JSON_THROW_ON_ERROR));
+});
+
+test('a credit debt refund links the owner to the originating position', function () {
+    config(['features.credits_debts.enabled' => true]);
+    [$user, $account] = rowActionFixture();
+    $party = TrackedItem::create(['user_id' => $user->id, 'name' => 'Debtor', 'slug' => 'debtor', 'is_active' => true]);
+    $item = app(CreditDebtItemService::class)->create($user, ['reference_id' => $party->id, 'type' => 'credit', 'description' => 'Loan', 'total_amount' => '50.00', 'currency_code' => 'EUR', 'due_date' => '2026-11-20']);
+    $payment = app(CreditDebtPaymentService::class)->create($user, $item, ['account_id' => $account->id, 'amount' => '10.00', 'paid_at' => '2026-10-05']);
+    $original = $payment->transaction->load('creditDebtPayment.item');
+    $refund = userTransaction($user, $account, ['kind' => 'refund', 'direction' => 'expense', 'amount' => '10.00']);
+    $refund->setRelation('refundedTransaction', $original);
+
+    $row = app(TransactionRowActionService::class)->present($refund, [
+        'can_report_payment_problem' => false, 'requires_payment_confirmation' => false, 'can_edit' => false, 'can_undo_refund' => false,
+        'can_refund' => false, 'type_key' => 'expense', 'credit_debt_item_show_url' => null,
+    ], $user->id);
+
+    expect($row['management_url'])->toBe(route('credits-debts.index', ['year' => 2026, 'month' => 11, 'selected' => $item->uuid]))
+        ->and($row['management_label'])->toBe(__('transactions.row_actions.manage_credit_debt'));
+});
+
+test('a payment of an earlier occurrence cannot be refunded once a later one is posted', function () {
+    [$user, $account, $occurrence] = rowActionFixture();
+    $later = $occurrence->recurringEntry->occurrences()->create(['sequence_number' => 2, 'expected_date' => '2026-11-09', 'due_date' => '2026-11-09', 'expected_amount' => 15, 'status' => 'pending']);
+    app(RecurringEntryPostingService::class)->post($later, metadata: ['automatic_posting' => true]);
+    $payment = userTransaction($user, $account, ['kind' => 'manual', 'amount' => 15, 'recurring_entry_occurrence_id' => $occurrence->id]);
+
+    $row = actionRow($user, $payment);
+
+    expect($row['can_refund'])->toBeFalse()
+        ->and($row['management_url'])->toBe(route('recurring-entries.show', [$occurrence->recurringEntry->uuid, 'highlight' => $occurrence->uuid]))
+        ->and($row['management_label'])->toBe(__('transactions.row_actions.manage_recurring'));
 });

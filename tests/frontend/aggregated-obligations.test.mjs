@@ -39,7 +39,7 @@ test('reimbursement mobile form reuses shared quick choices and compiles', () =>
     assert.match(content, /:options="quickReferences"/);
     assert.match(content, /:options="categoryChildren"/);
     assert.match(content, /MobileAmountInput/);
-    assert.match(content, /website_url: newReferenceWebsite/);
+    assert.doesNotMatch(content, /newReferenceWebsite/);
     assert.match(content, /sm:grid-cols-2/);
     assert.match(content, /text-2xl font-bold[^"\n]*tabular-nums/);
     assert.match(content, /ui\('Devi a \{name\} \{amount\}'/);

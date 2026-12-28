@@ -72,12 +72,10 @@ class CreditDebtPaymentService
                 ]);
             }
 
-            $trackedItemId = $lockedItem->reference_id === null
-                ? null
-                : TrackedItem::query()
-                    ->whereKey($lockedItem->reference_id)
-                    ->lockForUpdate()
-                    ->value('id');
+            $trackedItemId = TrackedItem::query()
+                ->whereKey($lockedItem->reference_id)
+                ->lockForUpdate()
+                ->value('id');
             $direction = $lockedItem->type === CreditDebtTypeEnum::CREDIT
                 ? TransactionDirectionEnum::INCOME->value
                 : TransactionDirectionEnum::EXPENSE->value;

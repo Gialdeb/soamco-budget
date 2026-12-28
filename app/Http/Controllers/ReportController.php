@@ -197,27 +197,6 @@ class ReportController extends Controller
         ]);
     }
 
-    protected function renderSection(Request $request, string $sectionKey): Response
-    {
-        $sections = $this->reportSections();
-        $activeSection = collect($sections)->firstWhere('key', $sectionKey);
-
-        abort_if($activeSection === null, 404);
-
-        $context = $this->reportContext($request);
-        $this->managementContextResolver->persist(
-            $request->user(),
-            $context['year'],
-            $context['month'],
-        );
-
-        return Inertia::render('reports/Section', [
-            'reportContext' => $context,
-            'reportSections' => $sections,
-            'activeReportSection' => $activeSection,
-        ]);
-    }
-
     /**
      * @return array<int, array{key: string, title: string, summary: string, status: string, href: string}>
      */

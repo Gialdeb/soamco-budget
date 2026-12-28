@@ -209,7 +209,7 @@ class CommunicationCategoryChannelService
         $channelValue = $channel instanceof CommunicationChannelEnum ? $channel->value : $channel;
 
         if (! $this->channelRegistry->has($channelValue)) {
-            return collect();
+            return new Collection;
         }
 
         return CommunicationTemplate::query()

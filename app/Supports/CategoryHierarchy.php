@@ -84,10 +84,17 @@ class CategoryHierarchy
         $childrenByParent = $categories->groupBy('parent_id');
         $cache = [];
 
-        $resolve = function (int $categoryId) use (&$resolve, $childrenByParent, &$cache): int {
+        $resolve = function (int $categoryId, array $visited = []) use (&$resolve, $childrenByParent, &$cache): int {
             if (array_key_exists($categoryId, $cache)) {
                 return $cache[$categoryId];
             }
+
+            // Prevent infinite recursion by checking visited nodes
+            if (in_array($categoryId, $visited, true)) {
+                return 0;
+            }
+
+            $visited[] = $categoryId;
 
             /** @var Collection<int, Category> $children */
             $children = $childrenByParent->get($categoryId, collect());
@@ -99,7 +106,7 @@ class CategoryHierarchy
             }
 
             $cache[$categoryId] = 1 + $children
-                ->map(fn (Category $child): int => $resolve($child->id))
+                ->map(fn (Category $child): int => $resolve($child->id, $visited))
                 ->max();
 
             return $cache[$categoryId];

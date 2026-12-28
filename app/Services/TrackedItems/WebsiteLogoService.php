@@ -143,8 +143,6 @@ class WebsiteLogoService
             ])->save();
 
             return $identity->refresh();
-        } catch (ValidationException $exception) {
-            throw $exception;
         } catch (Throwable $exception) {
             Log::warning('Tracked item logo retrieval failed.', [
                 'domain' => $domain,
@@ -317,10 +315,6 @@ class WebsiteLogoService
                 'stream' => true,
             ]);
 
-        if (! defined('CURLOPT_RESOLVE')) {
-            return $request->get($url);
-        }
-
         $lastException = null;
 
         $lastAddressKey = array_key_last($addresses);
@@ -436,13 +430,9 @@ class WebsiteLogoService
     {
         $document = new \DOMDocument;
         $previous = libxml_use_internal_errors(true);
-        $loaded = $document->loadHTML($html, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR);
+        $document->loadHTML($html, LIBXML_NONET | LIBXML_NOWARNING | LIBXML_NOERROR);
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
-
-        if (! $loaded) {
-            return [];
-        }
 
         $candidates = [];
 
@@ -531,12 +521,6 @@ class WebsiteLogoService
             return null;
         }
 
-        if (! function_exists('imagecreatefromstring') || ! function_exists('imagecreatetruecolor')) {
-            return strlen($bytes) <= self::MAX_STORED_LOGO_BYTES
-                ? ['bytes' => $bytes, 'mime_type' => $mimeType]
-                : null;
-        }
-
         $size = @getimagesizefromstring($bytes);
 
         if (
@@ -576,7 +560,7 @@ class WebsiteLogoService
         imagedestroy($source);
 
         try {
-            if (function_exists('imagewebp')) {
+            if ($this->supportsWebp()) {
                 foreach ([88, 80, 72, 64] as $quality) {
                     ob_start();
                     $encoded = imagewebp($target, null, $quality);
@@ -598,6 +582,12 @@ class WebsiteLogoService
         } finally {
             imagedestroy($target);
         }
+    }
+
+    /** GD can be built without WebP support, even though the extension is required. */
+    protected function supportsWebp(): bool
+    {
+        return function_exists('imagewebp');
     }
 
     protected function identityDomain(string $url): string

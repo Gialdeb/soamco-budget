@@ -5,7 +5,6 @@ namespace App\Http\Requests\Recurring;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Validator;
 
 class PreviewRecurringEntryExchangeRequest extends FormRequest
 {
@@ -63,21 +62,5 @@ class PreviewRecurringEntryExchangeRequest extends FormRequest
                 : null,
             'start_date' => $startDate,
         ]);
-    }
-
-    public function withValidator(Validator $validator): void
-    {
-        $validator->after(function (Validator $validator): void {
-            if ($validator->errors()->has('start_date')) {
-                return;
-            }
-
-            if (! $this->filled('start_date')) {
-                $validator->errors()->add(
-                    'start_date',
-                    __('transactions.validation.preview_date_invalid'),
-                );
-            }
-        });
     }
 }

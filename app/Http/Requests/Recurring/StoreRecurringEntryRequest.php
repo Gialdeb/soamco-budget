@@ -179,12 +179,12 @@ class StoreRecurringEntryRequest extends FormRequest
                 'merchant_uuid',
             ),
             'occurrences_limit' => $this->filled('occurrences_limit') ? (int) $this->input('occurrences_limit') : null,
-            'expected_amount' => $this->filled('expected_amount') ? (float) $this->input('expected_amount') : null,
+            'expected_amount' => $this->numericOrRaw('expected_amount'),
             'is_amount_variable' => $this->has('is_amount_variable') ? $this->boolean('is_amount_variable') : false,
             'confirm_installment_recalculation' => $this->has('confirm_installment_recalculation')
                 ? $this->boolean('confirm_installment_recalculation')
                 : false,
-            'total_amount' => $this->filled('total_amount') ? (float) $this->input('total_amount') : null,
+            'total_amount' => $this->numericOrRaw('total_amount'),
             'installments_count' => $this->filled('installments_count') ? (int) $this->input('installments_count') : null,
             'auto_generate_occurrences' => $this->has('auto_generate_occurrences') ? $this->boolean('auto_generate_occurrences') : true,
             'auto_create_transaction' => $this->has('auto_create_transaction') ? $this->boolean('auto_create_transaction') : false,
@@ -204,6 +204,20 @@ class StoreRecurringEntryRequest extends FormRequest
             $this->canonicalizeNewReference('shared_expense_counterparty_uuid', 'shared_expense_counterparty_id', TrackedItem::query()->ownedBy($this->user()->id));
         }
 
+    }
+
+    /**
+     * Cast numeric input, leaving anything else for the validation rules to reject.
+     */
+    private function numericOrRaw(string $field): mixed
+    {
+        if (! $this->filled($field)) {
+            return null;
+        }
+
+        $value = $this->input($field);
+
+        return is_numeric($value) ? (float) $value : $value;
     }
 
     /**

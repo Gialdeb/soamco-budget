@@ -16,19 +16,12 @@ trait TrackedItemValidationRules
     /**
      * @return array<string, array<int, ValidationRule|array<mixed>|string>>
      */
-    protected function trackedItemRules(int $userId, ?TrackedItem $trackedItem = null, ?int $accountId = null): array
+    protected function trackedItemRules(int $userId, ?TrackedItem $trackedItem = null): array
     {
         $slugUniqueRule = Rule::unique(TrackedItem::class, 'slug')
-            ->where(function ($query) use ($userId, $accountId): void {
-                if ($accountId === null) {
-                    $query->where('user_id', $userId)
-                        ->whereNull('account_id');
-
-                    return;
-                }
-
-                $query->where('account_id', $accountId);
-            });
+            ->where(fn ($query) => $query
+                ->where('user_id', $userId)
+                ->whereNull('account_id'));
 
         if ($trackedItem !== null) {
             $slugUniqueRule = $slugUniqueRule->ignore($trackedItem->id);
@@ -56,15 +49,9 @@ trait TrackedItemValidationRules
             'category_ids' => ['nullable', 'array'],
             'category_ids.*' => [
                 'integer',
-                Rule::exists('categories', 'id')->where(function ($query) use ($userId, $accountId): void {
-                    if ($accountId === null) {
-                        $query->where('user_id', $userId)->whereNull('account_id');
-
-                        return;
-                    }
-
-                    $query->where('account_id', $accountId);
-                }),
+                Rule::exists('categories', 'id')->where(fn ($query) => $query
+                    ->where('user_id', $userId)
+                    ->whereNull('account_id')),
             ],
             'is_active' => ['required', 'boolean'],
             'is_shared_expense_counterpart' => ['required', 'boolean'],
@@ -76,14 +63,13 @@ trait TrackedItemValidationRules
         ?int $parentId,
         ?TrackedItem $trackedItem = null,
         ?bool $isActive = null,
-        ?int $accountId = null
     ): ?string {
         if ($parentId === null) {
             return null;
         }
 
         $trackedItems = TrackedItem::query()
-            ->inCatalog($userId, $accountId)
+            ->inCatalog($userId, null)
             ->get(['id', 'parent_id', 'is_active']);
 
         $parentTrackedItem = $trackedItems->firstWhere('id', $parentId);
@@ -112,14 +98,8 @@ trait TrackedItemValidationRules
         $trackedItemsById = $trackedItems->keyBy('id');
         $parentDepth = 0;
         $currentParentId = $parentId;
-        $visited = [];
 
         while ($currentParentId !== null && $trackedItemsById->has($currentParentId)) {
-            if (in_array($currentParentId, $visited, true)) {
-                break;
-            }
-
-            $visited[] = $currentParentId;
             $currentParentId = $trackedItemsById->get($currentParentId)?->parent_id;
 
             if ($currentParentId !== null) {
@@ -142,10 +122,9 @@ trait TrackedItemValidationRules
         int $userId,
         string $name,
         ?TrackedItem $trackedItem = null,
-        ?int $accountId = null,
     ): ?string {
         if (app(TrackedItemResolver::class)
-            ->matchingName($userId, $accountId, $name, $trackedItem?->id)->exists()) {
+            ->matchingName($userId, null, $name, $trackedItem?->id)->exists()) {
             return __('ui.an_item_with_this_name_already_exists_in_this_catalog_a14e96ec');
         }
 
@@ -156,13 +135,14 @@ trait TrackedItemValidationRules
      * @param  array<int, string>  $categoryUuids
      * @return array<int, int>
      */
-    protected function resolveTrackedItemCategoryIds(int $userId, array $categoryUuids, ?int $accountId = null): array
+    protected function resolveTrackedItemCategoryIds(int $userId, array $categoryUuids): array
     {
         if ($categoryUuids === []) {
             return [];
         }
 
-        return $this->trackedItemCategoryScopeQuery($userId, $accountId)
+        return Category::query()
+            ->ownedBy($userId)
             ->whereIn('uuid', $categoryUuids)
             ->pluck('id')
             ->map(fn ($id): int => (int) $id)
@@ -170,21 +150,11 @@ trait TrackedItemValidationRules
             ->all();
     }
 
-    protected function trackedItemCategoryScopeQuery(int $userId, ?int $accountId = null)
-    {
-        if ($accountId === null) {
-            return Category::query()->ownedBy($userId);
-        }
-
-        return Category::query()->sharedForAccount($accountId);
-    }
-
     protected function normalizeTrackedItemSlug(
         int $userId,
         string $name,
         ?string $slug = null,
         ?TrackedItem $trackedItem = null,
-        ?int $accountId = null,
     ): string {
         $normalizedNameSlug = Str::slug($name) ?: 'elemento';
         $normalizedProvidedSlug = Str::slug((string) $slug);
@@ -198,7 +168,7 @@ trait TrackedItemValidationRules
 
         while (
             TrackedItem::query()
-                ->inCatalog($userId, $accountId)
+                ->inCatalog($userId, null)
                 ->when($trackedItem instanceof TrackedItem, fn ($query) => $query->whereKeyNot($trackedItem->id))
                 ->where('slug', $candidate)
                 ->exists()

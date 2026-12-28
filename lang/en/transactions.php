@@ -133,6 +133,7 @@ return [
         'recurring_occurrence_amount_required' => 'Enter the actual amount for this recurring occurrence.',
         'recurring_occurrence_amount_invalid' => 'The actual amount must be a valid number.',
         'recurring_occurrence_amount_positive' => 'The actual amount must be greater than zero.',
+        'recurring_occurrence_amount_nonnegative' => 'The actual amount cannot be negative.',
         'recurring_occurrence_amount_too_large' => 'The actual amount exceeds the allowed limit.',
         'recurring_occurrence_amount_decimals' => 'The actual amount may have at most two decimal places.',
         'recurring_occurrence_amount_fixed' => 'This recurring amount is fixed and cannot be changed from a single occurrence.',
@@ -190,6 +191,14 @@ return [
             'matched' => 'Matched',
             'converted' => 'Converted',
             'cancelled' => 'Cancelled',
+        ],
+        'recurrence_frequency' => [
+            'daily' => 'Daily',
+            'weekly' => 'Weekly',
+            'monthly' => 'Monthly',
+            'quarterly' => 'Quarterly',
+            'yearly' => 'Yearly',
+            'custom' => 'Custom',
         ],
         'rule_field' => [
             'bank_description_raw' => 'Original bank description',

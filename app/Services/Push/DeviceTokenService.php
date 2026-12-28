@@ -4,7 +4,7 @@ namespace App\Services\Push;
 
 use App\Models\DeviceToken;
 use App\Models\User;
-use Illuminate\Support\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -248,7 +248,7 @@ class DeviceTokenService
             ->first();
     }
 
-    public function touch(string $token, ?Carbon $seenAt = null): ?DeviceToken
+    public function touch(string $token, ?CarbonInterface $seenAt = null): ?DeviceToken
     {
         $deviceToken = DeviceToken::query()->where('token', $token)->first();
 
@@ -410,6 +410,20 @@ class DeviceTokenService
             )
             ->latest('id')
             ->first();
+    }
+
+    /**
+     * The device identifier lives in browser storage and can change or be
+     * missing on older rows, so the user's own matching token still counts.
+     */
+    public function deviceTokenForBrowser(
+        User $user,
+        ?string $deviceIdentifier,
+        ?string $token = null,
+        ?string $platform = null,
+    ): ?DeviceToken {
+        return $this->currentDeviceTokenForUser($user, $deviceIdentifier, $token, $platform, includeInactive: true)
+            ?? $this->currentDeviceTokenForUser($user, null, $token, $platform, includeInactive: true);
     }
 
     protected function normalizeDeviceIdentifier(?string $deviceIdentifier): ?string

@@ -7,7 +7,6 @@ use App\Enums\CategoryGroupTypeEnum;
 use App\Models\Account;
 use App\Models\Category;
 use App\Services\Accounts\AccessibleAccountsQuery;
-use App\Supports\CategoryHierarchy;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Collection;
@@ -105,10 +104,7 @@ class StoreSharedCategoryRequest extends FormRequest
             $message = $this->validateParentCategory(
                 $account,
                 $this->integer('parent_id') ?: null,
-                null,
                 $this->boolean('is_active'),
-                $this->input('direction_type'),
-                $this->input('group_type'),
             );
 
             if (($this->filled('parent_uuid') || $this->filled('parent_id')) && ! $this->integer('parent_id')) {
@@ -126,10 +122,7 @@ class StoreSharedCategoryRequest extends FormRequest
     protected function validateParentCategory(
         Account $account,
         ?int $parentId,
-        ?Category $category = null,
-        ?bool $isActive = null,
-        ?string $directionType = null,
-        ?string $groupType = null,
+        bool $isActive,
     ): ?string {
         if ($parentId === null) {
             return null;
@@ -145,19 +138,7 @@ class StoreSharedCategoryRequest extends FormRequest
             return __('ui.the_selected_parent_category_is_invalid_2bd73faa');
         }
 
-        if ($category !== null && $parentId === $category->id) {
-            return __('ui.a_category_cannot_be_its_own_parent_362a9b26');
-        }
-
-        if ($category !== null) {
-            $descendantIds = CategoryHierarchy::descendantIds($categories, $category->id);
-
-            if (in_array($parentId, $descendantIds, true)) {
-                return __('ui.a_descendant_cannot_be_assigned_as_a_parent_category_c4b18b25');
-            }
-        }
-
-        if ($isActive === true && ! $parentCategory->is_active) {
+        if ($isActive && ! $parentCategory->is_active) {
             return __('ui.an_active_category_cannot_belong_to_an_inactive_parent_category_0d5ee935');
         }
 
@@ -165,22 +146,6 @@ class StoreSharedCategoryRequest extends FormRequest
 
         if (($parentDepth + 1) > 2) {
             return __('categories.validation.max_depth');
-        }
-
-        if (
-            $directionType !== null
-            && $parentCategory->direction_type?->value !== null
-            && $directionType !== $parentCategory->direction_type->value
-        ) {
-            return __('ui.a_child_category_must_have_the_same_financial_direction_as_its_p_a00486b6');
-        }
-
-        if (
-            $groupType !== null
-            && $parentCategory->group_type?->value !== null
-            && $groupType !== $parentCategory->group_type->value
-        ) {
-            return __('ui.a_child_category_must_have_the_same_group_as_its_parent_bf8c3e20');
         }
 
         return null;

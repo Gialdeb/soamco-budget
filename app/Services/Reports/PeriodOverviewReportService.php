@@ -3,8 +3,6 @@
 namespace App\Services\Reports;
 
 use App\Enums\TransactionDirectionEnum;
-use App\Enums\TransactionKindEnum;
-use App\Enums\TransactionStatusEnum;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Accounts\AccessibleAccountsQuery;
@@ -12,7 +10,6 @@ use App\Services\Transactions\OperationalLedgerAnalyticsService;
 use App\Services\UserYearService;
 use App\Supports\PeriodOptions;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use NumberFormatter;
 
@@ -129,9 +126,7 @@ class PeriodOverviewReportService
         $incomeTotalRaw = round((float) $buckets->sum('income_total_raw'), 2);
         $expenseTotalRaw = round((float) $buckets->sum('expense_total_raw'), 2);
         $netTotalRaw = round((float) $buckets->sum('net_total_raw'), 2);
-        $averageNetRaw = $buckets->count() > 0
-            ? round($netTotalRaw / $buckets->count(), 2)
-            : 0.0;
+        $averageNetRaw = round($netTotalRaw / $buckets->count(), 2);
 
         /** @var array<string, mixed>|null $bestBucket */
         $bestBucket = $buckets->sortByDesc('net_total_raw')->first();
@@ -500,98 +495,6 @@ class PeriodOverviewReportService
         }
 
         return $date->translatedFormat('M y');
-    }
-
-    /**
-     * @return Collection<int, Transaction>
-     */
-    protected function queryTransactions(
-        array $accountIds,
-        array $ownerIds,
-        CarbonImmutable $start,
-        CarbonImmutable $end,
-    ): Collection {
-        $query = Transaction::query()
-            ->whereIn('account_id', $accountIds !== [] ? $accountIds : [0])
-            ->where('kind', TransactionKindEnum::MANUAL->value)
-            ->where('is_transfer', false)
-            ->where('status', TransactionStatusEnum::CONFIRMED->value)
-            ->whereBetween('transaction_date', [
-                $start->toDateString(),
-                $end->toDateString(),
-            ]);
-
-        $this->applyTrackedItemOwnershipConstraintForOwners(
-            $query,
-            'tracked_item_id',
-            $ownerIds,
-        );
-
-        return $query->get([
-            'transaction_date',
-            'direction',
-            'amount',
-            'currency',
-            'currency_code',
-            'base_currency_code',
-            'converted_base_amount',
-        ]);
-    }
-
-    protected function applyTrackedItemOwnershipConstraintForOwners(
-        Builder $query,
-        string $qualifiedColumn,
-        array $ownerIds,
-        string $relation = 'trackedItem',
-    ): Builder {
-        return $query->where(function (Builder $trackedItemQuery) use (
-            $qualifiedColumn,
-            $relation,
-            $ownerIds,
-        ): void {
-            $trackedItemQuery->whereNull($qualifiedColumn)
-                ->orWhereHas($relation, function (Builder $ownedTrackedItemQuery) use ($ownerIds): void {
-                    $ownedTrackedItemQuery->whereIn('user_id', $ownerIds !== [] ? $ownerIds : [0]);
-                });
-        });
-    }
-
-    protected function resolveAggregateAmountForTransaction(
-        Transaction $transaction,
-        string $baseCurrency,
-    ): ?float {
-        $normalizedBaseCurrency = $this->normalizeCurrencyCode($baseCurrency, 'EUR');
-        $transactionBaseCurrency = $this->normalizeCurrencyCode(
-            $transaction->base_currency_code,
-            $normalizedBaseCurrency,
-        );
-
-        if (
-            $transaction->converted_base_amount !== null
-            && $transactionBaseCurrency === $normalizedBaseCurrency
-        ) {
-            return round(abs((float) $transaction->converted_base_amount), 2);
-        }
-
-        $transactionCurrency = $this->normalizeCurrencyCode(
-            $transaction->currency_code ?: $transaction->currency,
-            $normalizedBaseCurrency,
-        );
-
-        if ($transactionCurrency === $normalizedBaseCurrency) {
-            return round(abs((float) $transaction->amount), 2);
-        }
-
-        return null;
-    }
-
-    protected function normalizeCurrencyCode(?string $currencyCode, string $fallback): string
-    {
-        $normalizedCurrencyCode = strtoupper(trim((string) $currencyCode));
-
-        return $normalizedCurrencyCode !== ''
-            ? $normalizedCurrencyCode
-            : strtoupper(trim($fallback));
     }
 
     /**

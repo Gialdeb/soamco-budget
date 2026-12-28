@@ -148,7 +148,7 @@ class MonthlyFinancialRecapService
 
     protected function baseTransactionPeriodQuery(array $accountContext, CarbonImmutable $periodStart, CarbonImmutable $periodEnd): Builder
     {
-        $query = Transaction::query()
+        $query = Transaction::query()->notRectified()
             ->whereIn('transactions.account_id', $accountContext['account_ids'] !== [] ? $accountContext['account_ids'] : [0])
             ->where('transactions.kind', TransactionKindEnum::MANUAL->value)
             ->where('transactions.is_transfer', false)

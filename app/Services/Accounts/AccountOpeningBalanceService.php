@@ -68,8 +68,7 @@ class AccountOpeningBalanceService
                 return;
             }
 
-            $openingDate = $account->opening_balance_date?->toDateString()
-                ?? $this->resolveOpeningDate($openingBalanceDate, $openingTransaction, $account, $user);
+            $openingDate = $account->opening_balance_date->toDateString();
 
             $payload = [
                 'user_id' => $account->user_id,

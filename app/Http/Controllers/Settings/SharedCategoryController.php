@@ -282,12 +282,6 @@ class SharedCategoryController extends Controller
             true,
         );
 
-        if (! $sharedCategory instanceof Category) {
-            throw ValidationException::withMessages([
-                'source_category_uuid' => __('categories.sharedPage.materialize.validation.unavailable'),
-            ]);
-        }
-
         return to_route('shared-categories.edit')->with(
             'success',
             $existingCategory instanceof Category
@@ -499,10 +493,6 @@ class SharedCategoryController extends Controller
 
                 $sourceCategory = $sourceCategories->firstWhere('id', $category['id']);
 
-                if (! $sourceCategory instanceof Category) {
-                    return false;
-                }
-
                 return ! $this->sharedAccountCategoryTaxonomyService
                     ->findExistingCategoryForSourceCategory($account, $sourceCategory) instanceof Category;
             })
@@ -522,12 +512,8 @@ class SharedCategoryController extends Controller
         return HierarchyOptionLabel::withDisambiguatedLabels(
             $flatCategories
                 ->filter(fn (array $category): bool => $exposedCategoryUuids->contains((string) $category['uuid']))
-                ->map(function (array $category) use ($sourceCategories, $importableCategoryUuids): ?array {
+                ->map(function (array $category) use ($sourceCategories, $importableCategoryUuids): array {
                     $sourceCategory = $sourceCategories->firstWhere('id', $category['id']);
-
-                    if (! $sourceCategory instanceof Category) {
-                        return null;
-                    }
 
                     $sourceAccount = $sourceCategory->account;
                     $groupLabel = $sourceAccount instanceof Account
@@ -552,7 +538,6 @@ class SharedCategoryController extends Controller
                         'is_selectable' => $isImportable,
                     ];
                 })
-                ->filter(fn (?array $option): bool => $option !== null)
         )
             ->values()
             ->all();

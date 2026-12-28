@@ -39,7 +39,7 @@ class RecurringEntryOccurrenceGeneratorService
                 return collect();
             }
             $period = app(RecurringEntryPeriodService::class)->current($entry);
-            if ($period?->kind === 'reactivated') {
+            if ($period?->hasOwnSchedule()) {
                 return $this->generatePeriod($entry, $period, $throughDate, $maxOccurrences, $updateNextOccurrenceDate);
             }
 
@@ -155,7 +155,7 @@ class RecurringEntryOccurrenceGeneratorService
     {
         $occurrences = $entry->occurrences()->with('salaryDetail.components')->when($lock, fn ($query) => $query->lockForUpdate())->get();
         $period = app(RecurringEntryPeriodService::class)->current($entry);
-        $offset = $period?->kind === 'reactivated' ? $period->sequence_offset : 0;
+        $offset = $period?->hasOwnSchedule() ? $period->sequence_offset : 0;
         $amountEntry = $entry;
         $originalAmountEntry = $original;
         $beforeChanges = $original->promotion !== null ? $original->amountChanges()->reorder('effective_from')->orderBy('id')->get() : null;
@@ -167,7 +167,7 @@ class RecurringEntryOccurrenceGeneratorService
             ]));
             $afterChanges = $afterChanges->sortBy(fn (RecurringEntryAmountChange $change): string => $change->effective_from->toDateString())->values();
         }
-        if ($period?->kind === 'reactivated') {
+        if ($period?->hasOwnSchedule()) {
             $newAmount = $entry->expected_amount;
             $entry = app(RecurringEntryPeriodService::class)->schedule($entry, $period);
             $entry->expected_amount = $newAmount;
@@ -226,7 +226,7 @@ class RecurringEntryOccurrenceGeneratorService
         }
 
         $period = app(RecurringEntryPeriodService::class)->current($entry);
-        if ($period?->kind === 'reactivated') {
+        if ($period?->hasOwnSchedule()) {
             $entry = app(RecurringEntryPeriodService::class)->schedule($entry, $period);
         }
 
@@ -253,7 +253,7 @@ class RecurringEntryOccurrenceGeneratorService
         }
 
         $period = app(RecurringEntryPeriodService::class)->current($entry);
-        $reactivated = $period?->kind === 'reactivated';
+        $reactivated = $period?->hasOwnSchedule();
         $schedule = $reactivated ? app(RecurringEntryPeriodService::class)->schedule($entry, $period) : $entry;
         $changes = $reactivated ? $entry->amountChanges()->reorder('effective_from')->orderBy('id')->get() : null;
 
@@ -368,7 +368,7 @@ class RecurringEntryOccurrenceGeneratorService
     public function nextDateOnOrAfter(RecurringEntry $entry, CarbonImmutable $date): CarbonImmutable
     {
         $period = app(RecurringEntryPeriodService::class)->current($entry);
-        if ($period?->kind === 'reactivated') {
+        if ($period?->hasOwnSchedule()) {
             $entry = app(RecurringEntryPeriodService::class)->schedule($entry, $period);
         }
         for ($sequence = 1; $sequence <= 10000; $sequence++) {
@@ -557,22 +557,10 @@ class RecurringEntryOccurrenceGeneratorService
             'fourth' => 4,
         ][$ordinal];
 
-        $cursor = $month->startOfMonth();
-        $matches = 0;
+        // Every month holds each weekday at least four times.
+        $firstDay = $month->startOfMonth();
 
-        while ($cursor->month === $month->month) {
-            if ($cursor->dayOfWeekIso === $weekdayNumber) {
-                $matches++;
-            }
-
-            if ($matches === $index) {
-                return $cursor;
-            }
-
-            $cursor = $cursor->addDay();
-        }
-
-        return $month->endOfMonth();
+        return $firstDay->addDays(($weekdayNumber - $firstDay->dayOfWeekIso + 7) % 7 + ($index - 1) * 7);
     }
 
     protected function weekdayCode(CarbonImmutable $date): string

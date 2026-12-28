@@ -7,6 +7,8 @@ return [
     'occurrence_not_due' => 'Occurrence marked as not due.',
     'use_the_explicit_restart_date' => 'Choose an explicit restart date to reactivate this plan.',
     'restart_only_regular_recurring_plans' => 'This restart is only available for regular recurring plans, not installments or salaries.',
+    'schedule_change_date_out_of_range' => 'The new frequency must start from tomorrow, within two years.',
+    'schedule_change_protected_occurrence' => 'The occurrence on :date is already paid or customised: choose a later date.',
     'restart_must_follow_interruption' => 'The restart must be today or later and follow the interruption.',
     'plan_reactivated_from_selected_date' => 'Plan reactivated from the selected date.',
 

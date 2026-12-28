@@ -19,6 +19,7 @@ const props = defineProps<{
     compactMobile?: boolean;
     compactControls?: boolean;
     stableLayout?: boolean;
+    naturalMobile?: boolean;
 }>();
 defineSlots<{ default(props: { item: T }): unknown }>();
 const { t } = useI18n();
@@ -30,6 +31,7 @@ const viewportId = useId();
 const heights = ref<number[]>([]);
 const availableHeight = ref(Infinity);
 const isDesktop = ref(true);
+const isNaturalMobile = computed(() => props.naturalMobile && !isDesktop.value);
 const gap = ref(0);
 const padding = ref(0);
 const controlsHeight = ref(0);
@@ -74,7 +76,7 @@ const pages = computed(() => {
     return result;
 });
 const viewportHeight = computed(() => {
-    if (!heights.value.length) {
+    if (isNaturalMobile.value || !heights.value.length) {
         return undefined;
     }
 
@@ -194,6 +196,11 @@ function goToPage(index: number, smooth = true): void {
 
     const target = Math.max(0, Math.min(index, pages.value.length - 1));
     activePage.value = target;
+
+    if (isNaturalMobile.value) {
+        return;
+    }
+
     element.scrollTo({
         left: target * element.clientWidth,
         behavior:
@@ -204,6 +211,10 @@ function goToPage(index: number, smooth = true): void {
     });
 }
 function updatePage(): void {
+    if (isNaturalMobile.value) {
+        return;
+    }
+
     const element = viewport.value;
 
     if (element?.clientWidth) {
@@ -216,6 +227,80 @@ function updatePage(): void {
         );
     }
 }
+let swipeStart: { identifier: number; x: number; y: number } | null = null;
+
+function cancelSwipe(): void {
+    swipeStart = null;
+}
+function onTouchStart(event: TouchEvent): void {
+    cancelSwipe();
+    const target = event.target as HTMLElement | null;
+
+    if (
+        !isNaturalMobile.value ||
+        event.touches.length !== 1 ||
+        target?.closest(
+            'button, a, input, select, textarea, [role="button"], [role="link"], [contenteditable]:not([contenteditable="false"])',
+        )
+    ) {
+        return;
+    }
+
+    const touch = event.touches[0];
+    swipeStart = {
+        identifier: touch.identifier,
+        x: touch.clientX,
+        y: touch.clientY,
+    };
+}
+function onTouchMove(event: TouchEvent): void {
+    const start = swipeStart;
+
+    if (!start) {
+        return;
+    }
+
+    const touch = event.touches[0];
+
+    if (
+        event.touches.length !== 1 ||
+        touch.identifier !== start.identifier ||
+        Math.abs(touch.clientY - start.y) > 30 ||
+        (Math.abs(touch.clientY - start.y) > 10 &&
+            Math.abs(touch.clientY - start.y) >=
+                Math.abs(touch.clientX - start.x))
+    ) {
+        cancelSwipe();
+    }
+}
+function onTouchEnd(event: TouchEvent): void {
+    const start = swipeStart;
+    cancelSwipe();
+
+    if (!isNaturalMobile.value || !start || event.touches.length !== 0) {
+        return;
+    }
+
+    const touch = Array.from(event.changedTouches).find(
+        (touch) => touch.identifier === start.identifier,
+    );
+
+    if (!touch) {
+        return;
+    }
+
+    const deltaX = touch.clientX - start.x;
+    const deltaY = Math.abs(touch.clientY - start.y);
+
+    if (
+        Math.abs(deltaX) >= 50 &&
+        deltaY <= 30 &&
+        Math.abs(deltaX) > deltaY * 2
+    ) {
+        goToPage(activePage.value + (deltaX < 0 ? 1 : -1));
+    }
+}
+
 function onKeydown(event: KeyboardEvent): void {
     if (event.target !== event.currentTarget) {
         return;
@@ -270,9 +355,18 @@ onBeforeUnmount(() => {
             role="region"
             :aria-label="label"
             tabindex="0"
-            class="flex shrink-0 snap-x snap-mandatory overflow-x-auto overflow-y-auto overscroll-x-contain rounded-lg [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-scrollbar]:hidden"
+            class="shrink-0 rounded-lg [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-scrollbar]:hidden"
+            :class="
+                naturalMobile
+                    ? 'relative block overflow-visible lg:flex lg:snap-x lg:snap-mandatory lg:overflow-x-auto lg:overflow-y-auto lg:overscroll-x-contain'
+                    : 'flex snap-x snap-mandatory overflow-x-auto overflow-y-auto overscroll-x-contain'
+            "
             :style="{ height: viewportHeight }"
             @scroll.passive="updatePage"
+            @touchstart.passive="onTouchStart"
+            @touchmove.passive="onTouchMove"
+            @touchend.passive="onTouchEnd"
+            @touchcancel.passive="cancelSwipe"
             @keydown="onKeydown"
         >
             <div
@@ -287,6 +381,11 @@ onBeforeUnmount(() => {
                     })
                 "
                 :inert="pageIndex !== activePage"
+                :class="
+                    isNaturalMobile && pageIndex !== activePage
+                        ? 'pointer-events-none invisible absolute inset-x-0 top-0 h-0 overflow-clip'
+                        : undefined
+                "
                 class="grid w-full min-w-0 shrink-0 snap-start snap-always content-start gap-2 p-1"
             >
                 <div

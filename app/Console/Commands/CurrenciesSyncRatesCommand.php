@@ -128,7 +128,7 @@ class CurrenciesSyncRatesCommand extends Command
                 Log::warning('Currency sync rate failed.', [
                     'command' => 'currencies:sync-rates',
                     'rate_date' => $rateDate->toDateString(),
-                    'base_currency_code' => $baseCurrencyCode,
+                    'base_currency_code' => $result['base_currency_code'],
                     'quote_currency_code' => $result['quote_currency_code'],
                     'error' => $result['error'] ?? 'unknown error',
                     'source' => $result['source'],
@@ -137,7 +137,7 @@ class CurrenciesSyncRatesCommand extends Command
 
                 $this->warn(sprintf(
                     'Failed syncing %s/%s: %s',
-                    $baseCurrencyCode,
+                    $result['base_currency_code'],
                     $result['quote_currency_code'],
                     $result['error'] ?? 'unknown error',
                 ));

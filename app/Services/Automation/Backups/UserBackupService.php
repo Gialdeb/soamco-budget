@@ -232,9 +232,14 @@ class UserBackupService
         return number_format($durationMs / 1000, 2).'s';
     }
 
+    protected function zipArchiveAvailable(): bool
+    {
+        return class_exists(ZipArchive::class);
+    }
+
     protected function ensureZipArchiveAvailable(): void
     {
-        if (! class_exists(ZipArchive::class)) {
+        if (! $this->zipArchiveAvailable()) {
             throw new \RuntimeException(
                 'The PHP zip extension is required for backups. Install/enable ext-zip so ZipArchive is available.',
             );

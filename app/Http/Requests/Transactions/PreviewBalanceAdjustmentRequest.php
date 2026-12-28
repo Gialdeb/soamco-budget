@@ -64,7 +64,7 @@ class PreviewBalanceAdjustmentRequest extends FormRequest
                     ? Account::query()->where('uuid', $accountUuid)->value('id')
                     : null),
             'desired_balance' => $this->filled('desired_balance')
-                ? round((float) $this->input('desired_balance'), 2)
+                ? (is_numeric($this->input('desired_balance')) ? round((float) $this->input('desired_balance'), 2) : $this->input('desired_balance'))
                 : null,
         ]);
     }
@@ -72,7 +72,7 @@ class PreviewBalanceAdjustmentRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
-            if ($validator->errors()->has(['transaction_day', 'account_uuid', 'desired_balance'])) {
+            if ($validator->errors()->hasAny(['transaction_day', 'account_uuid', 'desired_balance'])) {
                 return;
             }
 

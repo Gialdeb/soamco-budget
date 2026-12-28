@@ -956,7 +956,18 @@ export async function synchronizeCurrentBrowserPushRegistration({
             return { status: 'skipped', token: previousToken };
         }
 
-        const token = await registerCurrentBrowserPushToken();
+        let token = await registerCurrentBrowserPushToken();
+        const config = readFirebaseMessagingConfig();
+
+        // Firebase refused this very token: storing it again would not help.
+        if (
+            config !== null &&
+            deviceStatus.push.current_device_rejected === true &&
+            (previousToken === null || token === previousToken)
+        ) {
+            await deleteToken(ensureFirebaseMessaging(config));
+            token = await registerCurrentBrowserPushToken();
+        }
 
         if (token === null || token === '') {
             throw new Error('firebase-token-missing');
@@ -1210,6 +1221,7 @@ async function submitPushTokenRequest(
         current_device_enabled?: boolean;
         current_device_registered?: boolean;
         current_device_disabled?: boolean;
+        current_device_rejected?: boolean;
         global_enabled?: boolean;
     };
 }> {

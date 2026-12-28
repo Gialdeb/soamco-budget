@@ -511,21 +511,13 @@ class CategoryAnalysisReportService
         }
 
         $selectedName = $this->optionVisualKey($selected->name);
-        $selectedDirection = $selected->direction_type instanceof CategoryDirectionTypeEnum
-            ? $selected->direction_type->value
-            : (string) $selected->direction_type;
-        $selectedGroup = $selected->group_type instanceof CategoryGroupTypeEnum
-            ? $selected->group_type->value
-            : (string) $selected->group_type;
+        $selectedDirection = $selected->direction_type?->value;
+        $selectedGroup = $selected->group_type?->value;
 
         return $categories
             ->filter(function (Category $candidate) use ($selectedName, $selectedDirection, $selectedGroup): bool {
-                $candidateDirection = $candidate->direction_type instanceof CategoryDirectionTypeEnum
-                    ? $candidate->direction_type->value
-                    : (string) $candidate->direction_type;
-                $candidateGroup = $candidate->group_type instanceof CategoryGroupTypeEnum
-                    ? $candidate->group_type->value
-                    : (string) $candidate->group_type;
+                $candidateDirection = $candidate->direction_type?->value;
+                $candidateGroup = $candidate->group_type?->value;
 
                 return $candidate->parent_id === null
                     && $this->optionVisualKey($candidate->name) === $selectedName
@@ -782,14 +774,15 @@ class CategoryAnalysisReportService
 
             if ($periodDefinition['granularity'] === 'day') {
                 $daysInMonth = $budgetDate->daysInMonth;
-                $dailyAmount = round(((float) $budget->amount) / max(1, $daysInMonth), 2);
+                $budgetCents = (int) round(((float) $budget->amount) * 100);
                 $cursor = $budgetDate->startOfMonth();
 
                 while ($cursor->lte($budgetDate->endOfMonth())) {
                     if ($cursor->betweenIncluded($periodDefinition['start'], $periodDefinition['end'])) {
                         $key = $this->bucketKeyForDate($cursor, 'day');
                         if (isset($bucketMap[$key])) {
-                            $bucketMap[$key]['total_raw'] = round((float) $bucketMap[$key]['total_raw'] + $dailyAmount, 2);
+                            $dailyCents = (int) round($budgetCents * $cursor->day / $daysInMonth) - (int) round($budgetCents * ($cursor->day - 1) / $daysInMonth);
+                            $bucketMap[$key]['total_raw'] = round((float) $bucketMap[$key]['total_raw'] + $dailyCents / 100, 2);
                         }
                     }
                     $cursor = $cursor->addDay();

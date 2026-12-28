@@ -154,9 +154,13 @@ class AccountController extends Controller
             ]);
         }
 
-        $account->forceFill([
-            'is_active' => ! $account->is_active,
-        ])->save();
+        DB::transaction(function () use ($request, $account): void {
+            $account->forceFill([
+                'is_active' => ! $account->is_active,
+            ])->save();
+
+            $this->syncDefaultAccountForUser($request->user(), $account);
+        });
 
         return to_route('accounts.edit')->with(
             'success',

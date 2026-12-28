@@ -316,7 +316,7 @@ class PwaManifestData
                 ->replace('\\', '/')
                 ->toString();
 
-            $fingerprints[$relativePath] = md5_file($file) ?: '';
+            $fingerprints[$relativePath] = @md5_file($file) ?: '';
         }
 
         return $fingerprints;
@@ -346,7 +346,7 @@ class PwaManifestData
             return $path;
         }
 
-        $fingerprint = md5_file($publicPath);
+        $fingerprint = @md5_file($publicPath);
 
         if ($fingerprint === false) {
             return $path;
@@ -372,6 +372,6 @@ class PwaManifestData
             return 'missing';
         }
 
-        return md5_file($manifestPath) ?: 'missing';
+        return @md5_file($manifestPath) ?: 'missing';
     }
 }

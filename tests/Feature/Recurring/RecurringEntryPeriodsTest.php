@@ -276,3 +276,55 @@ test('installment previews retain overdue amounts and skip zero or fully settled
     $entry->occurrences()->update(['status' => 'completed']);
     $this->getJson(route('recurring-entries.index', ['year' => 2026, 'month' => 6]))->assertOk()->assertJsonCount(0, 'formOptions.existing_plan_candidates');
 });
+
+function yearlyFromApril(array $payload): array
+{
+    return [...$payload, 'start_date' => '2026-04-15', 'expected_amount' => 99, 'recurrence_type' => 'yearly', 'recurrence_rule' => ['mode' => 'month_day', 'month' => 4, 'day' => 15]];
+}
+
+test('an active monthly plan turns yearly from a chosen date keeping history and open obligations', function (): void {
+    $entry = app(RecurringEntryManagementService::class)->store($this->actor, $this->payload);
+    $january = $entry->occurrences()->where('sequence_number', 1)->sole();
+    app(RecurringEntryPostingService::class)->post($january, $this->actor);
+    $paid = $january->fresh()->getAttributes();
+
+    $this->patch(route('recurring-entries.reactivate', $entry->uuid), yearlyFromApril($this->payload))->assertSessionHasNoErrors();
+
+    $dates = fn () => $entry->occurrences()->where('status', '!=', 'cancelled')->orderBy('expected_date')->get()
+        ->map(fn ($row): array => [$row->expected_date->toDateString(), (float) $row->expected_amount])->all();
+    expect($dates())->toBe([['2026-01-01', 10.0], ['2026-02-01', 10.0], ['2026-03-01', 10.0], ['2026-04-01', 10.0], ['2026-04-15', 99.0], ['2027-04-15', 99.0]])
+        ->and($january->fresh()->getAttributes())->toBe($paid)
+        ->and($entry->fresh()->status->value)->toBe('active')
+        ->and($entry->periods()->orderBy('id')->pluck('kind')->all())->toBe(['created', 'rescheduled']);
+
+    $count = $entry->occurrences()->count();
+    $this->patch(route('recurring-entries.reactivate', $entry->uuid), yearlyFromApril($this->payload))->assertSessionHasNoErrors();
+    app(RecurringEntryOccurrenceGeneratorService::class)->generate($entry->fresh());
+    expect($entry->occurrences()->where('status', '!=', 'cancelled')->whereDate('expected_date', '<', '2028-01-01')->count())->toBe(6)
+        ->and($entry->periods()->count())->toBe(2)
+        ->and($entry->occurrences()->count())->toBeGreaterThanOrEqual($count);
+
+    // Monthly obligations before the effective date are still posted on their due date.
+    $february = $entry->occurrences()->whereDate('expected_date', '2026-02-01')->sole();
+    expect(app(RecurringEntryPeriodService::class)->allowsAutomaticPosting($february))->toBeTrue();
+});
+
+test('a frequency change never drops payments or custom amounts after the effective date', function (): void {
+    $entry = app(RecurringEntryManagementService::class)->store($this->actor, $this->payload);
+    $may = $entry->occurrences()->whereDate('expected_date', '2026-05-01')->sole();
+    $may->update(['expected_amount' => 12, 'amount_confirmed_at' => now()]);
+    $before = $entry->occurrences()->orderBy('id')->get()->map->getAttributes()->all();
+
+    $this->patch(route('recurring-entries.reactivate', $entry->uuid), yearlyFromApril($this->payload))->assertSessionHasErrors('start_date');
+
+    expect($entry->occurrences()->orderBy('id')->get()->map->getAttributes()->all())->toBe($before)
+        ->and($entry->fresh()->recurrence_type->value)->toBe('monthly')
+        ->and($entry->periods()->count())->toBe(1);
+});
+
+test('a frequency change must start in the future', function (string $date): void {
+    $entry = app(RecurringEntryManagementService::class)->store($this->actor, $this->payload);
+
+    $this->patch(route('recurring-entries.reactivate', $entry->uuid), [...yearlyFromApril($this->payload), 'start_date' => $date])
+        ->assertSessionHasErrors('start_date');
+})->with(['2026-01-01', '2028-06-01']);

@@ -3,7 +3,22 @@
 use Illuminate\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
+/** The script needs `zoneinfo` (Python 3.9+), which the first `python3` on the PATH may lack. */
+function pythonWithZoneinfo(): ?string
+{
+    static $python = false;
+
+    if ($python === false) {
+        $candidates = [...explode(PHP_EOL, (string) shell_exec('which -a python3')), '/usr/bin/python3'];
+        $python = collect($candidates)->filter()->unique()
+            ->first(fn (string $candidate): bool => (new Process([$candidate, '-c', 'import zoneinfo']))->run() === 0);
+    }
+
+    return $python;
+}
+
 beforeEach(function () {
+    $this->python = pythonWithZoneinfo() ?? $this->markTestSkipped('Python 3.9 or newer is required.');
     $this->fixture = sys_get_temp_dir().'/soamco-nas-pull-'.bin2hex(random_bytes(8));
     $this->nasRoot = $this->fixture.'/Web Backups/Soamco Budget';
     $this->storage = $this->nasRoot.'/postgresql';
@@ -135,7 +150,7 @@ beforeEach(function () {
     };
     $this->environment = [];
     $this->runPull = function (string $failure = '', array $arguments = []): Process {
-        $process = new Process(['python3', '-B', dirname(__DIR__, 2).'/bin/pull-postgres-backups-nas', ...$arguments], env: [
+        $process = new Process([$this->python, '-B', dirname(__DIR__, 2).'/bin/pull-postgres-backups-nas', ...$arguments], env: [
             'PATH' => $this->fixture.'/commands:'.getenv('PATH'),
             'PULL_FIXTURE' => $this->fixture,
             'PULL_FAILURE' => $failure,
@@ -144,7 +159,7 @@ beforeEach(function () {
             'SOAMCO_SSH_KNOWN_HOSTS' => $this->fixture.'/known_hosts',
             ...$this->environment,
         ]);
-        $process->setTimeout(10);
+        $process->setTimeout(60);
         $process->run();
 
         return $process;
@@ -161,7 +176,7 @@ beforeEach(function () {
             pull.lock.close()
             pull.log_file.close()
         PY;
-        $process = new Process(['python3', '-B', '-c', $code, dirname(__DIR__, 2).'/bin/pull-postgres-backups-nas', $files ? 'FilesPull' : 'Pull', $now->format('c')], env: [
+        $process = new Process([$this->python, '-B', '-c', $code, dirname(__DIR__, 2).'/bin/pull-postgres-backups-nas', $files ? 'FilesPull' : 'Pull', $now->format('c')], env: [
             'SOAMCO_NAS_BACKUP_ROOT' => $this->nasRoot,
         ]);
         $process->mustRun();

@@ -28,7 +28,7 @@ class StoreTrackedItemRequest extends FormRequest
      */
     public function rules(): array
     {
-        return $this->trackedItemRules($this->user()->id, null, null);
+        return $this->trackedItemRules($this->user()->id);
     }
 
     protected function prepareForValidation(): void
@@ -58,7 +58,7 @@ class StoreTrackedItemRequest extends FormRequest
                 ->map(fn ($id): int => (int) $id)
                 ->values()
                 ->all()
-            : $this->resolveTrackedItemCategoryIds($this->user()->id, $rawCategoryUuids, null);
+            : $this->resolveTrackedItemCategoryIds($this->user()->id, $rawCategoryUuids);
         $resolvedCategoryUuids = $rawCategoryUuids !== []
             ? $rawCategoryUuids
             : ($resolvedCategoryIds !== []
@@ -107,7 +107,6 @@ class StoreTrackedItemRequest extends FormRequest
                 $this->integer('parent_id') ?: null,
                 null,
                 $this->boolean('is_active'),
-                null,
             );
 
             if (($this->filled('parent_uuid') || $this->filled('parent_id')) && ! $this->integer('parent_id')) {

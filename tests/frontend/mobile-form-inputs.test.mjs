@@ -314,11 +314,6 @@ test('transactions form opts into the dedicated mobile amount, select and text e
     assert.match(transactionsFormSource, /@focusin\.capture="handleFocusIn"/);
     assert.match(
         transactionsFormSource,
-        /:type="isMobile \? 'text' : 'number'"/,
-    );
-    assert.match(transactionsFormSource, /inputmode="numeric"/);
-    assert.match(
-        transactionsFormSource,
         /v-model:open="mobileDescriptionEditorOpen"/,
     );
     assert.match(

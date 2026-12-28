@@ -24,6 +24,7 @@ use App\Models\CompoundRecurringEntry;
 use App\Models\Merchant;
 use App\Models\RecurringEntry;
 use App\Models\RecurringEntryOccurrence;
+use App\Models\RecurringEntryPeriod;
 use App\Models\SalaryEmployment;
 use App\Models\Scope;
 use App\Models\TrackedItem;
@@ -466,7 +467,7 @@ class RecurringEntryController extends Controller
         $query = RecurringEntry::query()
             ->whereDoesntHave('compoundComponent', fn ($component) => $component->whereNotNull('archived_at'))
             ->whereIn('account_id', $accessibleAccountIds)
-            ->withExists(['periods as has_activity_periods' => fn ($periods) => $periods->where('kind', 'reactivated')])
+            ->withExists(['periods as has_activity_periods' => fn ($periods) => $periods->whereIn('kind', RecurringEntryPeriod::OWN_SCHEDULE_KINDS)])
             ->with([
                 'account:id,uuid,name,currency',
                 'scope:id,uuid,name',
@@ -649,11 +650,11 @@ class RecurringEntryController extends Controller
             ->whereIn('recurring_entry_id', $entries->modelKeys())
             ->where(function ($query) use ($periodStart, $periodEnd): void {
                 $query
-                    ->whereBetween('due_date', [$periodStart->toDateString(), $periodEnd->toDateString()])
+                    ->whereDate('due_date', '>=', $periodStart->toDateString())->whereDate('due_date', '<=', $periodEnd->toDateString())
                     ->orWhere(function ($fallbackQuery) use ($periodStart, $periodEnd): void {
                         $fallbackQuery
                             ->whereNull('due_date')
-                            ->whereBetween('expected_date', [$periodStart->toDateString(), $periodEnd->toDateString()]);
+                            ->whereDate('expected_date', '>=', $periodStart->toDateString())->whereDate('expected_date', '<=', $periodEnd->toDateString());
                     });
             })
             ->with([
@@ -1211,12 +1212,8 @@ class RecurringEntryController extends Controller
             ];
     }
 
-    protected function transactionShowUrl(Transaction $transaction): ?string
+    protected function transactionShowUrl(Transaction $transaction): string
     {
-        if ($transaction->transaction_date === null) {
-            return null;
-        }
-
         return route('transactions.show', [
             'year' => $transaction->transaction_date->year,
             'month' => $transaction->transaction_date->month,
@@ -1227,10 +1224,6 @@ class RecurringEntryController extends Controller
 
     protected function canRefundFromRecurringContext(RecurringEntryOccurrence $occurrence): bool
     {
-        if ($occurrence->convertedTransaction === null) {
-            return false;
-        }
-
         $latestConvertedOccurrenceId = RecurringEntryOccurrence::query()
             ->where('recurring_entry_id', $occurrence->recurring_entry_id)
             ->whereNotNull('converted_transaction_id')

@@ -56,7 +56,7 @@ Schedule::command('reminders:daily')
 Schedule::command('reminders:daily-expenses')
     ->everyMinute()
     ->timezone('Europe/Rome')
-    ->withoutOverlapping()
+    ->withoutOverlapping(10)
     ->onOneServer()
     ->name('daily-expense-reminders');
 
