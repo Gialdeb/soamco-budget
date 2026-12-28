@@ -579,7 +579,7 @@ test('desktop transaction rows render data cells in the same order as the header
         'transaction.category_label',
     );
     const amountIndex = desktopRowMarkup.indexOf('transaction.amount_raw');
-    const detailIndex = desktopRowMarkup.indexOf('transaction.detail ??');
+    const detailIndex = desktopRowMarkup.indexOf('movementHeading(');
     const trackedItemIndex = desktopRowMarkup.indexOf(
         'transaction.tracked_item_label',
     );

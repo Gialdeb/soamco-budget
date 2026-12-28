@@ -90,6 +90,17 @@ test('counterparty preparation is read only and a failed shared submission rolls
     expect(TrackedItem::where('name', 'Persona provvisoria')->exists())->toBeFalse();
 });
 
+test('a prefilled personal reference that is not yet a counterparty can share an expense', function () {
+    $reference = TrackedItem::create(['user_id' => $this->actor->id, 'name' => 'Anna', 'slug' => 'anna', 'is_active' => true]);
+    $url = route('transactions.store', ['year' => 2026, 'month' => 10]);
+    $shared = [...$this->submission, 'is_shared_expense' => true, 'shared_expense_counterparty_uuid' => $reference->uuid, 'shared_expense_paid_by' => 'self', 'shared_expense_my_share' => '10', 'shared_expense_counterparty_share' => '10'];
+    $this->postJson($url, [...$shared, 'amount' => -1])->assertUnprocessable();
+    expect($reference->fresh()->is_shared_expense_counterpart)->toBeFalse();
+    $this->post($url, $shared)->assertSessionHasNoErrors();
+    expect($reference->fresh()->is_shared_expense_counterpart)->toBeTrue()
+        ->and(Transaction::where('description', 'Conferma riferimento')->count())->toBe(1);
+});
+
 test('staged aliases resolve canonically without changing historical transactions', function () {
     $alias = TrackedItem::create(['user_id' => $this->actor->id, 'name' => 'Vecchio nome', 'slug' => 'old', 'is_active' => true]);
     $canonical = TrackedItem::create(['user_id' => $this->actor->id, 'name' => 'Nuovo nome', 'slug' => 'new', 'is_active' => true]);

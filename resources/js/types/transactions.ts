@@ -655,6 +655,7 @@ export type RecurringEntryFormOptions = {
         next_due_on: string | null;
         activated_on: string | null;
         can_reactivate: boolean;
+        can_change_schedule: boolean;
         reactivation_url: string;
         cancelled_on: string | null;
         url: string;
@@ -766,7 +767,12 @@ export type RecurringEntryShowPayload = {
     entry: RecurringEntryIndexCard;
     activity_periods?: Array<{
         id: number;
-        kind: 'created' | 'reactivated' | 'legacy' | 'recovered';
+        kind:
+            | 'created'
+            | 'reactivated'
+            | 'rescheduled'
+            | 'legacy'
+            | 'recovered';
         recorded_on: string | null;
         starts_on: string | null;
         ends_on: string | null;
@@ -899,6 +905,7 @@ export type RecurringEntryShowPayload = {
     };
     actions: {
         can_reactivate?: boolean;
+        can_change_schedule?: boolean;
         can_interrupt?: boolean;
         can_recover_arrears?: boolean;
         can_pause: boolean;

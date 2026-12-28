@@ -412,6 +412,20 @@ class DeviceTokenService
             ->first();
     }
 
+    /**
+     * The device identifier lives in browser storage and can change or be
+     * missing on older rows, so the user's own matching token still counts.
+     */
+    public function deviceTokenForBrowser(
+        User $user,
+        ?string $deviceIdentifier,
+        ?string $token = null,
+        ?string $platform = null,
+    ): ?DeviceToken {
+        return $this->currentDeviceTokenForUser($user, $deviceIdentifier, $token, $platform, includeInactive: true)
+            ?? $this->currentDeviceTokenForUser($user, null, $token, $platform, includeInactive: true);
+    }
+
     protected function normalizeDeviceIdentifier(?string $deviceIdentifier): ?string
     {
         $normalized = is_string($deviceIdentifier) ? trim($deviceIdentifier) : '';

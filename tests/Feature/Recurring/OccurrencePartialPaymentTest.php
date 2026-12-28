@@ -150,7 +150,7 @@ test('allocation and automation block roll back together on an error', function 
     expect(RecurringOccurrencePaymentAllocation::count())->toBe(0)->and($occurrence->fresh()->automatic_posting_blocked_at)->toBeNull();
 });
 
-test('allocation eligibility preserves guards and accepts overdue variable estimates', function (string $invalid) {
+test('allocation eligibility preserves guards and accepts advances and overdue variable estimates', function (string $invalid) {
     $occurrence = partialPaymentOccurrence();
     $transaction = partialPaymentTransaction($occurrence, 300);
     match ($invalid) {
@@ -161,7 +161,7 @@ test('allocation eligibility preserves guards and accepts overdue variable estim
         'currency' => $transaction->update(['currency' => 'USD']),
         'invalid' => $transaction->update(['status' => 'ignored']),
     };
-    if ($invalid === 'variable') {
+    if (in_array($invalid, ['future', 'variable'], true)) {
         app(AllocateOccurrencePaymentService::class)->allocate($occurrence, $transaction, $occurrence->recurringEntry->user, '300');
         expect($occurrence->fresh()->remainingPaymentCents())->toBe(20000)->and(RecurringOccurrencePaymentAllocation::count())->toBe(1);
 
@@ -461,3 +461,29 @@ test('linking an existing payment rejects incompatible amounts and foreign trans
     $this->post($route, ['transaction_uuid' => $foreign->uuid, 'amount' => '100.00'])->assertNotFound();
     expect($occurrence->paymentAllocations()->count())->toBe(0);
 });
+
+test('a partial advance can be paid on a fixed obligation before its due date', function (bool $variable) {
+    $occurrence = partialPaymentOccurrence('expense');
+    $occurrence->update(['expected_date' => '2026-11-09', 'due_date' => '2026-11-09']);
+    $entry = $occurrence->recurringEntry;
+    $category = Category::create(['user_id' => $entry->user_id, 'name' => 'Casa', 'slug' => 'home', 'direction_type' => 'expense', 'group_type' => 'expense', 'is_active' => true, 'is_selectable' => true]);
+    $entry->update(['category_id' => $category->id, 'is_amount_variable' => $variable, 'start_date' => '2026-11-09']);
+    UserYear::create(['user_id' => $entry->user_id, 'year' => 2026, 'is_closed' => false]);
+    $entry->account->update(['opening_balance' => 1000, 'current_balance' => 1000]);
+    $this->actingAs($entry->user);
+    $this->getJson(route('recurring-entries.show', $entry->uuid))->assertOk()
+        ->assertJsonPath('recurringEntry.occurrences.0.can_register_payment', true);
+    expect(app(DerivedObligationsService::class)->positions($entry->user))->toHaveCount(0);
+
+    $this->post(route('transactions.store', ['year' => 2026, 'month' => 10]), [
+        'account_uuid' => $entry->account->uuid, 'category_uuid' => $category->uuid, 'type_key' => 'expense', 'transaction_day' => 9,
+        'amount' => 200, 'description' => 'Acconto', 'payment_occurrence_uuid' => $occurrence->uuid, 'payment_type' => 'advance',
+    ])->assertSessionHasNoErrors();
+    expect($occurrence->fresh()->remainingPaymentCents())->toBe(30000)
+        ->and($occurrence->fresh()->converted_transaction_id)->toBeNull();
+
+    $this->travelTo(now()->setDate(2026, 11, 9));
+    app(RecurringEntryLifecycleService::class)->runAutomationPipeline();
+    expect(Transaction::count())->toBe(1)
+        ->and(app(DerivedObligationsService::class)->positions($entry->user)->first()['remaining_amount'])->toBe('300.00');
+})->with(['fixed' => false, 'variable' => true]);

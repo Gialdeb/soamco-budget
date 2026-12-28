@@ -28,11 +28,10 @@ class RecurringEntryOccurrenceResource extends JsonResource
         $canUpdatePendingAmount = in_array($this->status, [
             RecurringOccurrenceStatusEnum::PENDING,
             RecurringOccurrenceStatusEnum::GENERATED,
-        ], true);
+        ], true) || ($this->status === RecurringOccurrenceStatusEnum::COMPLETED && $this->payment_actual_amount !== null && $this->converted_transaction_id === null);
         $canUpdateConvertedAmount = in_array($this->status, [RecurringOccurrenceStatusEnum::PENDING, RecurringOccurrenceStatusEnum::GENERATED, RecurringOccurrenceStatusEnum::COMPLETED], true)
             && $this->convertedTransaction !== null
-            && $this->convertedTransaction->recurring_entry_occurrence_id === $this->id
-            && $this->convertedTransaction->refundTransaction === null;
+            && $this->convertedTransaction->recurring_entry_occurrence_id === $this->id;
         $canUpdateOccurrence = $canEdit
             && $this->matched_transaction_id === null
             && $this->converted_transaction_id === null
@@ -93,7 +92,7 @@ class RecurringEntryOccurrenceResource extends JsonResource
             'can_register_payment' => $canEdit
                 && $entry?->user_id === $request->user()?->id
                 && $entry?->shared_expense_counterparty_id === null
-                && (($this->read_can_register_payment ?? $this->resource->newQuery()->openObligations()->whereKey($this->id)->exists())
+                && (($this->read_can_register_payment ?? $this->resource->newQuery()->openObligations(includeNotYetDue: true)->whereKey($this->id)->exists())
                     || ($entry?->is_amount_variable && $entry?->salarySchedule === null
                         && $this->converted_transaction_id === null && $this->matched_transaction_id === null
                         && in_array($this->status?->value, ['pending', 'generated'], true))),

@@ -195,7 +195,6 @@ const page = usePage();
 const isMobile = useMediaQuery('(max-width: 767px)');
 const newReferenceOpen = ref(false);
 const newReferenceName = ref('');
-const newReferenceWebsite = ref('');
 const creatingReference = ref(false);
 const localReferences = ref<Record<string, ReferenceOption[]>>({});
 const { locale } = useI18n();
@@ -579,7 +578,6 @@ function createSettlementReference(): void {
     settlementForm.reference = newReferenceName.value.trim();
     newReferenceOpen.value = false;
     newReferenceName.value = '';
-    newReferenceWebsite.value = '';
     settlementForm.clearErrors('reference');
 }
 
@@ -1720,15 +1718,6 @@ function deleteSettlement(entry: Entry): void {
                                 <Input
                                     id="settlement-reference-name"
                                     v-model="newReferenceName"
-                                />
-                                <Label for="settlement-reference-site">{{
-                                    ui('Sito web per il logo (opzionale)')
-                                }}</Label>
-                                <Input
-                                    id="settlement-reference-site"
-                                    v-model="newReferenceWebsite"
-                                    type="url"
-                                    placeholder="https://…"
                                 />
                                 <Button
                                     type="button"

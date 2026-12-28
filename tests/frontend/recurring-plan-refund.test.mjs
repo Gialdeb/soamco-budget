@@ -126,7 +126,10 @@ test('ordinary and compound headers include the refund action in their existing 
         2,
     );
     assert.equal((groups.match(/<Undo2 /g) ?? []).length, 2);
-    assert.equal((groups.match(/border-emerald-200/g) ?? []).length, 2);
+    assert.equal(
+        (groups.match(/border-emerald-200 bg-emerald-50/g) ?? []).length,
+        2,
+    );
     assert.ok(
         groups.indexOf(
             'recurringDetail.planRefund.action',

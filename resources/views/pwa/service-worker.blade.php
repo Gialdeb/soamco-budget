@@ -627,7 +627,20 @@ function handlePushSubscriptionChange(event) {
         hadOldSubscription: Boolean(event.oldSubscription),
     });
 
-    event.waitUntil(self.registration.update());
+    event.waitUntil(
+        Promise.all([self.registration.update(), notifySubscriptionChange()]),
+    );
+}
+
+async function notifySubscriptionChange() {
+    const windowClients = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+    });
+
+    windowClients.forEach((client) =>
+        client.postMessage({ type: 'PUSH_SUBSCRIPTION_CHANGED' }),
+    );
 }
 
 self.addEventListener('push', (event) => {

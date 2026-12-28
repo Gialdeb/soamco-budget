@@ -3,6 +3,7 @@
 namespace App\Services\Recurring;
 
 use App\Models\RecurringEntry;
+use App\Models\RecurringEntryPeriod;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
@@ -48,7 +49,7 @@ class RecurringPromotionService
         $origin = $original?->promotion['origin'] ?? null;
         $originWasEditedBeforeBilling = $original !== null && $original->status?->value === 'active'
             && Arr::only($original->attributesToArray(), self::ORIGIN_FIELDS) !== Arr::only($schedule->attributesToArray(), self::ORIGIN_FIELDS)
-            && ! $original->periods()->where('kind', 'reactivated')->exists()
+            && ! $original->periods()->whereIn('kind', RecurringEntryPeriod::OWN_SCHEDULE_KINDS)->exists()
             && ! $original->hasProtectedComponentPayments();
         if ($originWasEditedBeforeBilling) {
             $origin = Arr::only($schedule->attributesToArray(), self::ORIGIN_FIELDS);

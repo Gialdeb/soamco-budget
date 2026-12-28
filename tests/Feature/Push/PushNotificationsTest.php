@@ -944,7 +944,7 @@ it('never creates consent from an automatic registration and respects global opt
         ->and($device->fresh()->token)->toBe('known-token');
 });
 
-it('rotates an automatically synchronized token without changing settings or other devices', function () {
+it('rotates an automatically synchronized token updating only the timezone', function () {
     $user = User::factory()->create();
     $settings = $user->settings()->create(['locale' => 'it', 'base_currency' => 'EUR', 'settings' => [
         'notifications' => ['push' => ['enabled' => true, 'daily_expense_reminder_enabled' => false]],
@@ -958,7 +958,7 @@ it('rotates an automatically synchronized token without changing settings or oth
     $this->actingAs($user)->postJson(route('settings.profile.push-tokens.store'), [
         'token' => 'fresh-token', 'device_identifier' => 'phone', 'platform' => 'web', 'automatic' => true, 'timezone' => 'America/New_York',
     ])->assertSuccessful()->assertJsonPath('push.current_device_enabled', true);
-    expect($settings->fresh()->settings)->toBe($before)
+    expect($settings->fresh()->settings)->toEqual([...$before, 'timezone' => 'America/New_York'])
         ->and($device->fresh()->token)->toBe('fresh-token')
         ->and($device->fresh()->is_active)->toBeTrue()
         ->and($other->fresh()->is_active)->toBeTrue();
@@ -975,3 +975,71 @@ it('preserves voluntary opt out when a delayed Firebase rejection arrives', func
         ->and($device->fresh()->is_active)->toBeFalse()
         ->and($device->fresh()->invalidation_reason)->toBe('user_disabled');
 });
+
+it('realigns the registration when the browser device identifier changed', function (?string $storedIdentifier) {
+    $user = User::factory()->create();
+    $device = DeviceToken::factory()->for($user)->create([
+        'token' => 'browser-token',
+        'platform' => 'web',
+        'device_identifier' => $storedIdentifier,
+        'is_active' => true,
+    ]);
+    $payload = [
+        'token' => 'browser-token',
+        'platform' => 'web',
+        'device_identifier' => 'new-identifier',
+    ];
+
+    $this->actingAs($user)
+        ->postJson(route('settings.profile.push-tokens.status'), $payload)
+        ->assertSuccessful()
+        ->assertJsonPath('push.current_device_registered', true)
+        ->assertJsonPath('push.current_device_enabled', true);
+
+    $this->actingAs($user)
+        ->postJson(route('settings.profile.push-tokens.store'), [...$payload, 'automatic' => true])
+        ->assertSuccessful()
+        ->assertJsonPath('push.current_device_enabled', true);
+
+    expect($device->refresh()->device_identifier)->toBe('new-identifier')
+        ->and(DeviceToken::query()->count())->toBe(1);
+})->with(['changed identifier' => 'old-identifier', 'legacy row without identifier' => null]);
+
+it('does not recognise another account token as registered on this browser', function () {
+    $user = User::factory()->create();
+    DeviceToken::factory()->create(['token' => 'browser-token', 'platform' => 'web', 'is_active' => true]);
+
+    $this->actingAs($user)
+        ->postJson(route('settings.profile.push-tokens.status'), [
+            'token' => 'browser-token',
+            'platform' => 'web',
+            'device_identifier' => 'new-identifier',
+        ])
+        ->assertSuccessful()
+        ->assertJsonPath('push.current_device_registered', false);
+});
+
+it('reports whether Firebase rejected the stored browser token', function (string $reason, bool $rejected) {
+    $user = User::factory()->create();
+    DeviceToken::factory()->for($user)->create([
+        'token' => 'browser-token',
+        'platform' => 'web',
+        'device_identifier' => 'browser-a',
+        'is_active' => false,
+        'invalidated_at' => now(),
+        'invalidation_reason' => $reason,
+    ]);
+
+    $this->actingAs($user)
+        ->postJson(route('settings.profile.push-tokens.status'), [
+            'token' => 'browser-token',
+            'platform' => 'web',
+            'device_identifier' => 'browser-a',
+        ])
+        ->assertSuccessful()
+        ->assertJsonPath('push.current_device_rejected', $rejected);
+})->with([
+    ['firebase_unknown_token', true],
+    ['firebase_invalid_token', true],
+    ['user_disabled', false],
+]);

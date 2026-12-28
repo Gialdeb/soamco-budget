@@ -20,7 +20,7 @@ function compile(source, bindings) {
 
     return bindings;
 }
-function syncHarness(status, failure = false) {
+function syncHarness(status, failure = false, tokens = ['fresh-token']) {
     status = {
         current_device_registered: true,
         current_device_disabled: false,
@@ -50,8 +50,10 @@ function syncHarness(status, failure = false) {
             registerCurrentBrowserPushToken: async () => {
                 calls.push('getToken');
 
-                return 'fresh-token';
+                return tokens.length > 1 ? tokens.shift() : tokens[0];
             },
+            ensureFirebaseMessaging: () => ({}),
+            deleteToken: async () => calls.push('deleteToken'),
             submitPushTokenRequest: async (url, method, payload) => {
                 calls.push({ url, method, payload });
 
@@ -108,6 +110,105 @@ test('automatic sync checks consent before creating a token and sends an automat
     assert.equal(h.calls[1], 'getToken');
     assert.equal(h.calls[2].payload.automatic, true);
 });
+const registered = {
+    global_enabled: true,
+    current_device_registered: true,
+    current_device_disabled: false,
+};
+
+test('a token rejected by Firebase is replaced before being stored', async () => {
+    const h = syncHarness(
+        { ...registered, current_device_rejected: true },
+        false,
+        ['saved-token', 'new-token'],
+    );
+    await h.run();
+    assert.deepEqual(h.calls.slice(1, 4), [
+        'getToken',
+        'deleteToken',
+        'getToken',
+    ]);
+    assert.equal(h.calls[4].payload.token, 'new-token');
+});
+
+test('a token already rotated by the browser is not deleted', async () => {
+    const h = syncHarness({ ...registered, current_device_rejected: true });
+    await h.run();
+    assert.equal(h.calls.includes('deleteToken'), false);
+});
+
+function resyncHarness() {
+    let now = 0;
+    const listeners = {};
+    const statuses = [];
+    const runs = [];
+    const exports = {};
+    const code = transformSync(read('resources/js/lib/push-resync.ts'), {
+        loader: 'ts',
+        format: 'cjs',
+    }).code;
+    const listen = (name, handler) => {
+        listeners[name] = handler;
+    };
+    const context = {
+        module: { exports },
+        exports,
+        Date: { now: () => now },
+        document: { visibilityState: 'visible', addEventListener: listen },
+        window: { addEventListener: listen },
+        navigator: { serviceWorker: { addEventListener: listen } },
+    };
+    runInNewContext(code, context);
+    context.module.exports.watchPushRegistration(async () => {
+        runs.push(now);
+
+        return { status: statuses.shift() ?? 'reused' };
+    });
+
+    return {
+        runs,
+        statuses,
+        document: context.document,
+        async emit(name, at, event) {
+            now = at;
+            listeners[name](event);
+            await new Promise((resolve) => setImmediate(resolve));
+        },
+    };
+}
+
+const HOUR = 60 * 60 * 1000;
+
+test('push sync repeats on return to the app only after six hours', async () => {
+    const h = resyncHarness();
+    await h.emit('focus', HOUR);
+    assert.equal(h.runs.length, 0);
+    h.document.visibilityState = 'hidden';
+    await h.emit('visibilitychange', 7 * HOUR);
+    assert.equal(h.runs.length, 0);
+    h.document.visibilityState = 'visible';
+    await h.emit('visibilitychange', 7 * HOUR);
+    await h.emit('focus', 7 * HOUR);
+    assert.equal(h.runs.length, 1);
+});
+
+test('a failed push sync is retried after a few minutes', async () => {
+    const h = resyncHarness();
+    h.statuses.push('failed');
+    await h.emit('focus', 7 * HOUR);
+    await h.emit('focus', 7 * HOUR + 6 * 60 * 1000);
+    assert.equal(h.runs.length, 2);
+});
+
+test('a changed push subscription is synchronized immediately', async () => {
+    const h = resyncHarness();
+    await h.emit('message', 1, { data: { type: 'OTHER' } });
+    await h.emit('message', 1, {
+        data: { type: 'PUSH_SUBSCRIPTION_CHANGED' },
+    });
+    assert.equal(h.runs.length, 1);
+});
+
 test('temporary backend error preserves browser token and subscription', async () => {
     const h = syncHarness({}, true);
     const result = await h.run();

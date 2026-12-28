@@ -115,6 +115,19 @@ it('checks every minute for local 21 time with overlap protection', function () 
     $this->artisan('reminders:daily-expenses')->expectsOutput('Daily expense reminders sent: 0')->assertSuccessful();
 });
 
+it('still delivers once when the scheduler runs late within the 21 hour', function () {
+    $user = dailyExpenseReminderUser(['timezone' => 'Europe/Rome']);
+    DeviceToken::factory()->for($user)->create();
+    $this->travelTo(CarbonImmutable::parse('2026-10-16 19:07:00', 'UTC'));
+    $push = Mockery::mock(PushNotificationService::class);
+    $push->shouldReceive('sendToUser')->once()->andReturn(['sent_count' => 1]);
+    $this->instance(PushNotificationService::class, $push);
+
+    expect(app(DailyExpenseReminderService::class)->run())->toBe(1);
+    $this->travelTo(CarbonImmutable::parse('2026-10-16 19:59:00', 'UTC'));
+    expect(app(DailyExpenseReminderService::class)->run())->toBe(0);
+});
+
 function dailyExpenseReminderUser(array $settings, string $locale = 'it'): User
 {
     $user = User::factory()->create(['locale' => $locale]);
@@ -143,7 +156,7 @@ it('never sends outside the user local 21 time', function (string $utc) {
 
     expect(app(DailyExpenseReminderService::class)->run())->toBe(0)
         ->and(ReminderDelivery::query()->count())->toBe(0);
-})->with(['2026-10-17 01:00:00', '2026-10-16 18:59:00', '2026-10-25 19:00:00', '2026-10-27 19:00:00', '2026-10-27 20:01:00']);
+})->with(['2026-10-17 01:00:00', '2026-10-16 18:59:00', '2026-10-25 19:00:00', '2026-10-27 19:00:00', '2026-10-27 21:00:00']);
 
 it('logs failed Firebase results and reserves the day against duplicates', function () {
     Log::spy();
