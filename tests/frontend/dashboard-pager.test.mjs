@@ -625,6 +625,7 @@ function touchEvent(
     { touches = true, interactive = false, identifier = 1 } = {},
 ) {
     const point = { identifier, clientX: x, clientY: y };
+
     return {
         target: { closest: () => (interactive ? {} : null) },
         touches: touches ? [point] : [],
@@ -688,6 +689,7 @@ test('mobile horizontal swipes change the existing page without moving cards or 
 test('vertical diagonal short cancelled and multitouch gestures never paginate mobile cards', async () => {
     const view = mount([1, 2, 3], false, swipeGeometry);
     await settle();
+
     for (const end of [
         [195, 220],
         [120, 160],
@@ -697,6 +699,7 @@ test('vertical diagonal short cancelled and multitouch gestures never paginate m
         await settle();
         assert.equal(currentGroup(view), 0);
     }
+
     view.viewport().props.onTouchstartPassive(touchEvent(200, 100));
     view.viewport().props.onTouchmovePassive(touchEvent(198, 120));
     view.viewport().props.onTouchendPassive(

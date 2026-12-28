@@ -385,16 +385,27 @@ function submit(): void {
                     </div>
                 </DialogHeader>
                 <div class="min-w-0 px-4 py-4 sm:px-6">
-                    <DialogDescription class="mb-4">{{
-                        ui(
-                            'Gestisci soltanto questa scadenza. Le altre occorrenze restano invariate.',
-                        )
-                    }}</DialogDescription>
+                    <DialogDescription
+                        class="mb-4"
+                        :class="{ 'max-sm:sr-only': step > 0 }"
+                        >{{
+                            ui(
+                                'Gestisci soltanto questa scadenza. Le altre occorrenze restano invariate.',
+                            )
+                        }}</DialogDescription
+                    >
                     <div v-if="payment" class="grid min-w-0 gap-5">
-                        <div class="rounded-xl border bg-muted/30 p-4">
+                        <div
+                            class="rounded-xl border bg-muted/30 p-4"
+                            :class="{ 'max-sm:p-3': step > 0 }"
+                        >
                             <p class="font-semibold">{{ payment.reference }}</p>
                             <dl
                                 class="mt-3 grid min-w-0 grid-cols-1 gap-3 text-sm min-[360px]:grid-cols-2 [&>div]:min-w-0"
+                                :class="{
+                                    'max-sm:mt-2 max-sm:grid-cols-2 max-sm:gap-2 max-sm:[&>div:nth-child(n+3)]:hidden':
+                                        step > 0,
+                                }"
                             >
                                 <div>
                                     <dt class="text-muted-foreground">

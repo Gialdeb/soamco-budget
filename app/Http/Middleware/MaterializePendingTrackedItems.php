@@ -56,7 +56,13 @@ class MaterializePendingTrackedItems
             'recurring-entries.store', 'recurring-entries.update', 'recurring-entries.reactivate',
             'transaction-templates.store', 'transaction-templates.update', 'credits-debts.store', 'credits-debts.update', 'imports.rows.update-review',
         );
-        if (($fields->isEmpty() && ! $hasPlainReference && ! $hasPendingCategory) || str_contains($request->path(), 'preview') || ! in_array($request->method(), ['POST', 'PUT', 'PATCH'], true)) {
+        $partyUuid = $request->input('shared_expense_counterparty_uuid');
+        $hasPlainParty = $request->user() !== null && $request->boolean('is_shared_expense')
+            && is_string($partyUuid) && Str::isUuid($partyUuid)
+            && $request->routeIs('transactions.store', 'transactions.update', 'transactions.shared-ledger.update', 'recurring-entries.store', 'recurring-entries.update')
+            && TrackedItem::query()->ownedBy($request->user()->id)->where('uuid', $partyUuid)
+                ->where('is_active', true)->where('is_shared_expense_counterpart', false)->exists();
+        if (($fields->isEmpty() && ! $hasPlainReference && ! $hasPlainParty && ! $hasPendingCategory) || str_contains($request->path(), 'preview') || ! in_array($request->method(), ['POST', 'PUT', 'PATCH'], true)) {
             return $next($request);
         }
         abort_unless($request->routeIs(
@@ -100,6 +106,12 @@ class MaterializePendingTrackedItems
                     $request->merge([$plainField => $draft['value'], 'category_uuid' => $category->uuid, 'category_id' => $category->id]);
                     $fields->push($plainField);
                 }
+            }
+            // Any personal reference can be picked as a counterparty: choosing it enables the role.
+            if ($hasPlainParty) {
+                $draft = app(PendingTrackedItemService::class)->preview($request->user(), ['tracked_item_uuid' => $partyUuid], counterparty: true);
+                $request->merge(['shared_expense_counterparty_uuid' => $draft['value'], 'shared_expense_counterparty_id' => null]);
+                $fields->push('shared_expense_counterparty_uuid');
             }
             $input = $request->all();
             foreach ($fields as $field) {

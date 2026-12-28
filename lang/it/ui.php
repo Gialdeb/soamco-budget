@@ -7,6 +7,8 @@ return [
     'occurrence_not_due' => 'Scadenza segnata come non dovuta.',
     'use_the_explicit_restart_date' => 'Usa la riattivazione con una data di ripartenza esplicita.',
     'restart_only_regular_recurring_plans' => 'Questa ripartenza è disponibile solo per ricorrenze ordinarie, non per rate o stipendi.',
+    'schedule_change_date_out_of_range' => 'La nuova periodicità deve decorrere da domani in poi, entro due anni.',
+    'schedule_change_protected_occurrence' => 'La scadenza del :date è già pagata o modificata: scegli una data successiva.',
     'restart_must_follow_interruption' => 'La ripartenza deve essere da oggi in poi e successiva all’interruzione.',
     'plan_reactivated_from_selected_date' => 'Piano riattivato dalla data scelta.',
 

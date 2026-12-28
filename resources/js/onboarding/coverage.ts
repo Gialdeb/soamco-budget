@@ -49,6 +49,8 @@ export const excludedOnboardingPages: Record<string, string> = {
         'Area amministrativa con layout e flussi privilegiati separati, priva del pulsante ? applicativo. Esclusa per non introdurre comandi o tour editoriali duplicati.',
     'admin/UserBilling':
         'Area amministrativa con layout e flussi privilegiati separati, priva del pulsante ? applicativo. Esclusa per non introdurre comandi o tour editoriali duplicati.',
+    'admin/Brands/Index':
+        'Area amministrativa con layout e flussi privilegiati separati, priva del pulsante ? applicativo. Esclusa per non introdurre comandi o tour editoriali duplicati.',
     'admin/ActivityLog':
         'Area amministrativa con layout e flussi privilegiati separati, priva del pulsante ? applicativo. Esclusa per non introdurre comandi o tour editoriali duplicati.',
     'admin/Users':

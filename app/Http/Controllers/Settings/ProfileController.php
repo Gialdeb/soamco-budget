@@ -257,12 +257,11 @@ class ProfileController extends Controller
         return DB::transaction(function () use ($request, $deviceTokenService, $user): JsonResponse {
             User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             $user->unsetRelation('settings');
-            $storedDevice = $deviceTokenService->currentDeviceTokenForUser(
+            $storedDevice = $deviceTokenService->deviceTokenForBrowser(
                 $user,
                 $request->string('device_identifier')->toString() ?: null,
                 $request->string('token')->toString(),
                 $request->string('platform')->toString(),
-                includeInactive: true,
             );
 
             if ($request->boolean('automatic') && (
@@ -286,6 +285,8 @@ class ProfileController extends Controller
 
             if (! $request->boolean('automatic')) {
                 $this->storePushPreference($user, true, timezone: $request->validated('timezone'));
+            } elseif ($request->filled('timezone')) {
+                app(UserSettingsService::class)->updateBranches($user, ['timezone' => $request->validated('timezone')]);
             }
 
             return response()->json([
@@ -316,9 +317,11 @@ class ProfileController extends Controller
             $token,
             $platform,
         );
-        $storedDevice = $deviceTokenService->currentDeviceTokenForUser(
-            $user, $deviceIdentifier, $token, $platform, includeInactive: true,
-        );
+        $storedDevice = $deviceTokenService->deviceTokenForBrowser($user, $deviceIdentifier, $token, $platform);
+
+        if ($activeDeviceToken === null && $storedDevice?->is_active) {
+            $activeDeviceToken = $storedDevice;
+        }
         $tokenMismatch = $activeDeviceToken instanceof DeviceToken
             && $token !== ''
             && $activeDeviceToken->token !== $token;
@@ -345,6 +348,8 @@ class ProfileController extends Controller
                 'current_device_enabled' => $activeDeviceToken !== null,
                 'current_device_registered' => $storedDevice !== null,
                 'current_device_disabled' => $storedDevice?->invalidation_reason === 'user_disabled',
+                'current_device_rejected' => $activeDeviceToken === null
+                    && str_starts_with((string) $storedDevice?->invalidation_reason, 'firebase_'),
                 'active_tokens_count' => $deviceTokenService->activeBroadcastTokenCountForUser($user),
                 'token_mismatch' => $tokenMismatch,
                 'device_lifecycle' => $activeDeviceToken?->invalidation_reason === null

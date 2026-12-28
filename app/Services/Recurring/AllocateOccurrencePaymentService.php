@@ -106,7 +106,7 @@ class AllocateOccurrencePaymentService
 
                 return $existing;
             }
-            if (! $occurrence->newQuery()->openObligations()->whereKey($occurrence->id)->exists()
+            if (! $occurrence->newQuery()->openObligations(includeNotYetDue: true)->whereKey($occurrence->id)->exists()
                 || $entry->shared_expense_counterparty_id !== null
                 || $transaction->shared_expense_counterparty_id !== null
                 || $transaction->recurring_entry_occurrence_id !== null

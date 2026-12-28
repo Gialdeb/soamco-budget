@@ -24,6 +24,7 @@ use App\Models\CompoundRecurringEntry;
 use App\Models\Merchant;
 use App\Models\RecurringEntry;
 use App\Models\RecurringEntryOccurrence;
+use App\Models\RecurringEntryPeriod;
 use App\Models\SalaryEmployment;
 use App\Models\Scope;
 use App\Models\TrackedItem;
@@ -466,7 +467,7 @@ class RecurringEntryController extends Controller
         $query = RecurringEntry::query()
             ->whereDoesntHave('compoundComponent', fn ($component) => $component->whereNotNull('archived_at'))
             ->whereIn('account_id', $accessibleAccountIds)
-            ->withExists(['periods as has_activity_periods' => fn ($periods) => $periods->where('kind', 'reactivated')])
+            ->withExists(['periods as has_activity_periods' => fn ($periods) => $periods->whereIn('kind', RecurringEntryPeriod::OWN_SCHEDULE_KINDS)])
             ->with([
                 'account:id,uuid,name,currency',
                 'scope:id,uuid,name',

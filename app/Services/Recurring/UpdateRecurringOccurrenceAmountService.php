@@ -109,9 +109,14 @@ class UpdateRecurringOccurrenceAmountService
                 ];
             }
 
+            $isZero = $normalizedAmount === 0.0;
+            // These corrections change what is owed, not the forecast or the recorded accounting.
+            $correctsObligation = $hasRefund || $isZero
+                || ($transaction === null && $lockedOccurrence->payment_actual_amount !== null);
+
             $lockedOccurrence->forceFill([
                 ...$sharedAttributes,
-                ...($hasRefund || $normalizedAmount === 0 ? ['payment_actual_amount' => $normalizedAmount] : ($transaction === null ? ['expected_amount' => $normalizedAmount] : ['payment_actual_amount' => $normalizedAmount, 'payment_actual_date' => $transaction->transaction_date])),
+                ...($correctsObligation ? ['payment_actual_amount' => $normalizedAmount] : ($transaction === null ? ['expected_amount' => $normalizedAmount] : ['payment_actual_amount' => $normalizedAmount, 'payment_actual_date' => $transaction->transaction_date])),
                 'amount_confirmed_at' => now(),
             ])->save();
 
@@ -124,7 +129,7 @@ class UpdateRecurringOccurrenceAmountService
                 $salaryDetail->update(['base_expected_amount' => $base / 100, 'is_overridden' => true]);
             }
 
-            if ($transaction instanceof Transaction && $normalizedAmount !== 0) {
+            if ($transaction instanceof Transaction && ! $isZero) {
                 $account = $transaction->account()
                     ->with('user:id,base_currency_code')
                     ->firstOrFail();
@@ -148,7 +153,7 @@ class UpdateRecurringOccurrenceAmountService
                 }
             }
 
-            if ($hasRefund || $normalizedAmount === 0) {
+            if ($correctsObligation) {
                 $lockedOccurrence->refresh()->synchronizeSettlementState();
             }
 

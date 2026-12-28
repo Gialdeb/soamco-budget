@@ -107,12 +107,17 @@ class RecurringEntryPeriodService
                 && (! array_key_exists('auto_create_transaction', $data) || $entry->auto_create_transaction === (bool) $data['auto_create_transaction'])) {
                 return $entry;
             }
-            if (! in_array($entry->status, [RecurringEntryStatusEnum::CANCELLED, RecurringEntryStatusEnum::PAUSED], true)
-                || $entry->entry_type !== RecurringEntryTypeEnum::RECURRING || $entry->salarySchedule !== null) {
+            $rescheduling = $entry->status === RecurringEntryStatusEnum::ACTIVE && $entry->is_active;
+            if ($rescheduling ? ! $this->canReschedule($entry)
+                : ! in_array($entry->status, [RecurringEntryStatusEnum::CANCELLED, RecurringEntryStatusEnum::PAUSED], true)
+                    || $entry->entry_type !== RecurringEntryTypeEnum::RECURRING || $entry->salarySchedule !== null) {
                 throw ValidationException::withMessages(['entry' => __('ui.restart_only_regular_recurring_plans')]);
             }
+            if ($rescheduling && (! $start->isAfter(today()) || $start->isAfter(today()->addYears(2)))) {
+                throw ValidationException::withMessages(['start_date' => __('ui.schedule_change_date_out_of_range')]);
+            }
             $last = $entry->periods()->reorder('id', 'desc')->first();
-            if ($start->isBefore(today()) || ($last?->ended_at && $start->isBefore($last->ended_at->startOfDay()))) {
+            if (! $rescheduling && ($start->isBefore(today()) || ($last?->ended_at && $start->isBefore($last->ended_at->startOfDay())))) {
                 throw ValidationException::withMessages(['start_date' => __('ui.restart_must_follow_interruption')]);
             }
             $original = clone $entry;
@@ -122,24 +127,63 @@ class RecurringEntryPeriodService
                 'status' => 'active', 'is_active' => true,
             ], $original);
             app(UserYearService::class)->ensureDateYearExistsAndIsOpen($entry->user, $start->toDateString(), 'start_date');
+            if ($rescheduling) {
+                $this->prepareReschedule($entry, $start);
+                $current = $this->current($entry) ?? $entry->periods()->create(['starts_on' => null, 'terms' => $this->terms($entry)]);
+            }
             // Preserve existing obligations and all overrides, including future ones.
             foreach ($entry->occurrences()->lockForUpdate()->get() as $row) {
-                if ($this->canRetire($row, $entry)) {
+                if ((! $rescheduling || $row->expected_date->gte($start)) && $this->canRetire($row, $entry)) {
                     $row->update(['status' => 'cancelled']);
                 }
             }
             $entry->fill(Arr::only($normalized, [...self::TERM_FIELDS, 'auto_create_transaction', 'shared_expense_my_share_cents', 'shared_expense_counterparty_share_cents']));
             $entry->forceFill(['status' => RecurringEntryStatusEnum::ACTIVE, 'is_active' => true, 'updated_by_user_id' => $actor->id])->save();
-            $current?->update(['ends_on' => $start->toDateString(), 'ended_at' => now(), 'ended_reason' => 'paused']);
+            $current?->update(['ends_on' => $start->toDateString(), 'ended_at' => now(), 'ended_reason' => $rescheduling ? 'rescheduled' : 'paused']);
             $entry->periods()->create([
-                'kind' => 'reactivated', 'starts_on' => $start->toDateString(), 'sequence_offset' => (int) $entry->occurrences()->max('sequence_number'),
+                'kind' => $rescheduling ? 'rescheduled' : 'reactivated', 'starts_on' => $start->toDateString(), 'sequence_offset' => (int) $entry->occurrences()->max('sequence_number'),
                 'terms' => $this->terms($entry),
             ]);
             app(RecurringEntryAmountHistoryService::class)->record($entry, $original, $start->toDateString());
-            app(RecurringEntryOccurrenceGeneratorService::class)->generate($entry);
+            app(RecurringEntryOccurrenceGeneratorService::class)->generate(
+                $entry,
+                $rescheduling && $entry->usesRollingAnnualHorizon() ? $entry->generationHorizon($start) : null,
+            );
 
             return $entry->fresh();
         });
+    }
+
+    /** An active regular plan can change amount and frequency from a future date. */
+    public function canReschedule(RecurringEntry $entry): bool
+    {
+        return $entry->status === RecurringEntryStatusEnum::ACTIVE && $entry->is_active
+            && $entry->entry_type === RecurringEntryTypeEnum::RECURRING
+            && $entry->salarySchedule === null && $entry->promotion === null
+            && ! ($entry->trial_duration && $entry->firstBillingDate()->isAfter(today()))
+            && ! $entry->compoundComponent()->exists();
+    }
+
+    /**
+     * Materialize what is owed before the new terms start and refuse to drop
+     * anything already paid or customised from that date on.
+     */
+    protected function prepareReschedule(RecurringEntry $entry, CarbonImmutable $start): void
+    {
+        app(RecurringEntryOccurrenceGeneratorService::class)
+            ->generate($entry, $start->subDay(), updateNextOccurrenceDate: false)
+            ->filter(fn (RecurringEntryOccurrence $row): bool => $row->expected_date->gte($start))
+            ->each->delete();
+
+        $protected = $entry->occurrences()->whereDate('expected_date', '>=', $start)
+            ->whereNotIn('status', ['cancelled', 'skipped'])->orderBy('expected_date')->get()
+            ->first(fn (RecurringEntryOccurrence $row): bool => ! $this->canRetire($row, $entry));
+        if ($protected !== null) {
+            throw ValidationException::withMessages(['start_date' => __('ui.schedule_change_protected_occurrence', ['date' => $protected->expected_date->format('d/m/Y')])]);
+        }
+
+        // Planned prices of the old terms must not override the new amount.
+        $entry->amountChanges()->whereDate('effective_from', '>=', $start)->delete();
     }
 
     public function allowsAutomaticPosting(RecurringEntryOccurrence $occurrence): bool

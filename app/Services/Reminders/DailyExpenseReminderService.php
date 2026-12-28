@@ -34,7 +34,9 @@ class DailyExpenseReminderService
             $timezone = in_array($timezone, timezone_identifiers_list(), true) ? $timezone : 'Europe/Rome';
             $localNow = $now->setTimezone($timezone);
 
-            if ($localNow->format('H:i') !== '21:00' || ! $user->pushNotificationsEnabled() || ! $user->dailyExpenseReminderEnabled()) {
+            // The whole hour is accepted so a late or restarted scheduler still delivers;
+            // the delivery record below guarantees a single notification per day.
+            if ($localNow->hour !== 21 || ! $user->pushNotificationsEnabled() || ! $user->dailyExpenseReminderEnabled()) {
                 continue;
             }
 

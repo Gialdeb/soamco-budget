@@ -92,7 +92,7 @@ class RecurringEntryOccurrenceResource extends JsonResource
             'can_register_payment' => $canEdit
                 && $entry?->user_id === $request->user()?->id
                 && $entry?->shared_expense_counterparty_id === null
-                && (($this->read_can_register_payment ?? $this->resource->newQuery()->openObligations()->whereKey($this->id)->exists())
+                && (($this->read_can_register_payment ?? $this->resource->newQuery()->openObligations(includeNotYetDue: true)->whereKey($this->id)->exists())
                     || ($entry?->is_amount_variable && $entry?->salarySchedule === null
                         && $this->converted_transaction_id === null && $this->matched_transaction_id === null
                         && in_array($this->status?->value, ['pending', 'generated'], true))),

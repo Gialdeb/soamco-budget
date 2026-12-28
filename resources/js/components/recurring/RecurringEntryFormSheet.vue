@@ -138,6 +138,8 @@ const props = defineProps<{
     showStartMonthSelector?: boolean;
     returnToIndex?: boolean;
     reactivation?: boolean;
+    /** Reactivation form applied to an active plan: new terms from a future date. */
+    reschedule?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -1538,6 +1540,12 @@ watch(
 
             if (props.reactivation) {
                 form.start_date = '';
+
+                // The new price is never derived from the old one.
+                if (props.reschedule) {
+                    form.expected_amount = '';
+                }
+
                 form.trial_enabled = false;
                 form.end_mode = 'never';
                 form.end_date = '';
@@ -3058,7 +3066,14 @@ async function submit(
         form.transform(() => payload).patch(reactivate.url(props.entry.uuid), {
             preserveScroll: true,
             onSuccess: () => {
-                emit('saved', ui('Piano riattivato'));
+                emit(
+                    'saved',
+                    ui(
+                        props.reschedule
+                            ? 'Periodicità modificata'
+                            : 'Piano riattivato',
+                    ),
+                );
                 closeSheet();
             },
             onError: revealFormErrors,
@@ -3487,7 +3502,11 @@ const firstTrialBillingDate = computed(() => {
                     >
                         <SheetTitle>{{
                             reactivation
-                                ? ui('Riattiva piano esistente')
+                                ? ui(
+                                      reschedule
+                                          ? 'Cambia periodicità'
+                                          : 'Riattiva piano esistente',
+                                  )
                                 : sheetTitle
                         }}</SheetTitle>
                         <SheetDescription>
@@ -3515,7 +3534,9 @@ const firstTrialBillingDate = computed(() => {
                             >
                                 {{
                                     ui(
-                                        'Scegli la data di ripartenza, il prezzo e la periodicità. Nessuna scadenza verrà creata per il periodo di interruzione.',
+                                        reschedule
+                                            ? 'Scegli decorrenza, nuovo importo e periodicità. Pagamenti e scadenze precedenti restano invariati.'
+                                            : 'Scegli la data di ripartenza, il prezzo e la periodicità. Nessuna scadenza verrà creata per il periodo di interruzione.',
                                     )
                                 }}
                             </section>
@@ -4632,7 +4653,11 @@ const firstTrialBillingDate = computed(() => {
                                 <div class="grid min-w-0 content-start gap-2">
                                     <Label for="recurring-start-date">{{
                                         reactivation
-                                            ? ui('Data di ripartenza')
+                                            ? ui(
+                                                  reschedule
+                                                      ? 'Data di decorrenza'
+                                                      : 'Data di ripartenza',
+                                              )
                                             : t(
                                                   'transactions.recurring.form.labels.startDate',
                                               )
@@ -4654,7 +4679,9 @@ const firstTrialBillingDate = computed(() => {
                                             :placeholder="
                                                 reactivation
                                                     ? ui(
-                                                          'Scegli la data di ripartenza',
+                                                          reschedule
+                                                              ? 'Data di decorrenza'
+                                                              : 'Scegli la data di ripartenza',
                                                       )
                                                     : undefined
                                             "
@@ -5659,7 +5686,11 @@ const firstTrialBillingDate = computed(() => {
                             >
                                 {{
                                     reactivation
-                                        ? ui('Riattiva piano esistente')
+                                        ? ui(
+                                              reschedule
+                                                  ? 'Cambia periodicità'
+                                                  : 'Riattiva piano esistente',
+                                          )
                                         : isEditing
                                           ? t(
                                                 'transactions.recurring.form.actions.save',

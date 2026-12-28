@@ -1997,7 +1997,7 @@ test('variable recurring plan synchronizes a converted transaction amount snapsh
         ->and($context['account']->fresh()->current_balance)->toBe('927.70');
 });
 
-test('fixed installment matched and refunded occurrences cannot change their amount', function () {
+test('fixed installment and matched occurrences are locked while refunded ones only correct the obligation', function () {
     $context = recurringManagementContext();
     $fixedEntry = createManagedRecurringEntry($context, [
         'end_mode' => RecurringEndModeEnum::AFTER_OCCURRENCES->value,
@@ -2072,9 +2072,11 @@ test('fixed installment matched and refunded occurrences cannot change their amo
             $refundedEntry->uuid,
             $refundedOccurrence->uuid,
         ]), ['amount' => 99])
-        ->assertSessionHasErrors('amount');
+        ->assertSessionHasNoErrors();
 
     expect($refundedOccurrence->fresh()->expected_amount)->toBe('50.00')
+        ->and($refundedOccurrence->fresh()->payment_actual_amount)->toBe('99.00')
+        ->and($refundedOccurrence->fresh()->remainingPaymentCents())->toBe(9900)
         ->and($convertedTransaction->fresh()->amount)->toBe('50.00');
 });
 
@@ -2096,7 +2098,6 @@ test('variable occurrence amount validation rejects invalid precision and values
 
     expect($occurrence->fresh()->expected_amount)->toBe('50.00');
 })->with([
-    'zero' => 0,
     'negative' => -1,
     'not numeric' => 'acqua',
     'more than two decimals' => '10.123',
@@ -3654,3 +3655,36 @@ test('installment paid totals ignore allocations dated in the future', function 
 
     expect(json_encode($totals))->toContain('40')->not->toContain('65');
 });
+
+test('a zero amount closes a variable obligation without rewriting its accounting', function (bool $converted) {
+    $context = recurringManagementContext();
+    $entry = createManagedRecurringEntry($context, [
+        'is_amount_variable' => true,
+        'end_mode' => RecurringEndModeEnum::AFTER_OCCURRENCES->value,
+        'occurrences_limit' => 1,
+    ]);
+    $occurrence = $entry->occurrences()->firstOrFail();
+    $this->actingAs($context['user']);
+    if ($converted) {
+        $this->post(route('recurring-entries.occurrences.convert', [$entry->uuid, $occurrence->uuid]))->assertSessionHasNoErrors();
+    }
+
+    $this->patch(route('recurring-entries.occurrences.amount.update', [$entry->uuid, $occurrence->uuid]), ['amount' => 0])
+        ->assertSessionHasNoErrors();
+
+    $occurrence->refresh();
+    expect($occurrence->expected_amount)->toBe('50.00')
+        ->and($occurrence->payment_actual_amount)->toBe('0.00')
+        ->and($occurrence->remainingPaymentCents())->toBe(0)
+        ->and($occurrence->status->value)->toBe('completed');
+    if ($converted) {
+        expect($occurrence->convertedTransaction->amount)->toBe('50.00');
+
+        return;
+    }
+
+    $this->patch(route('recurring-entries.occurrences.amount.update', [$entry->uuid, $occurrence->uuid]), ['amount' => 30])
+        ->assertSessionHasNoErrors();
+    expect($occurrence->fresh()->remainingPaymentCents())->toBe(3000)
+        ->and($occurrence->fresh()->status->value)->toBe('pending');
+})->with(['pending' => false, 'converted' => true]);

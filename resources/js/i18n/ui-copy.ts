@@ -371,6 +371,11 @@ export const uiCopy = {
     'Ultimo prezzo conosciuto': 'Last known price',
     'Salta prossime scadenze': 'Skip upcoming occurrences',
     'Piano riattivato': 'Plan reactivated',
+    'Cambia periodicità': 'Change frequency',
+    'Data di decorrenza': 'Effective date',
+    'Periodicità modificata': 'Frequency changed',
+    'Scegli decorrenza, nuovo importo e periodicità. Pagamenti e scadenze precedenti restano invariati.':
+        'Choose the effective date, new amount and frequency. Earlier payments and occurrences stay unchanged.',
     'Piano creato': 'Plan created',
     'Riattiva piano esistente': 'Reactivate existing plan',
     'Riattiva dalla data scelta': 'Reactivate from selected date',
