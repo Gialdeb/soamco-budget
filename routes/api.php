@@ -8,13 +8,22 @@ use App\Http\Controllers\Api\V1\PasswordCodeController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\SessionController;
 use App\Http\Controllers\Api\V1\Shared\AccountController;
+use App\Http\Controllers\Api\V1\Shared\AutomaticPaymentVerificationController;
 use App\Http\Controllers\Api\V1\Shared\BankController;
 use App\Http\Controllers\Api\V1\Shared\BrandCatalogController;
 use App\Http\Controllers\Api\V1\Shared\CategoryController;
+use App\Http\Controllers\Api\V1\Shared\CompoundRecurringEntryController;
 use App\Http\Controllers\Api\V1\Shared\EntrySearchController;
 use App\Http\Controllers\Api\V1\Shared\ImportController;
 use App\Http\Controllers\Api\V1\Shared\MoveTrackedItemMovementsController;
 use App\Http\Controllers\Api\V1\Shared\ProfileSettingsController;
+use App\Http\Controllers\Api\V1\Shared\RecurringEntryController;
+use App\Http\Controllers\Api\V1\Shared\RecurringEntryManualCostController;
+use App\Http\Controllers\Api\V1\Shared\RecurringEntryOccurrenceController;
+use App\Http\Controllers\Api\V1\Shared\RecurringEntryPriceConditionsController;
+use App\Http\Controllers\Api\V1\Shared\RecurringEntryTransactionController;
+use App\Http\Controllers\Api\V1\Shared\RecurringPlanRefundController;
+use App\Http\Controllers\Api\V1\Shared\SalaryEmploymentController;
 use App\Http\Controllers\Api\V1\Shared\TrackedItemController;
 use App\Http\Controllers\Api\V1\Shared\TrackedItemLogoController;
 use App\Http\Controllers\Api\V1\Shared\TransactionsController;
@@ -152,6 +161,60 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                         Route::patch('{transactionUuid}/restore', [TransactionsController::class, 'restore'])->whereUuid('transactionUuid')->name('restore');
                         Route::delete('{transactionUuid}/force', [TransactionsController::class, 'forceDestroy'])->whereUuid('transactionUuid')->name('force-destroy');
                     });
+
+                Route::post('transactions/{transaction:uuid}/payment-confirmation', [AutomaticPaymentVerificationController::class, 'confirm'])->whereUuid('transaction')->name('transactions.payment-confirmation');
+                Route::post('transactions/{transaction:uuid}/payment-problem', [AutomaticPaymentVerificationController::class, 'problem'])->whereUuid('transaction')->name('transactions.payment-problem');
+
+                Route::prefix('recurring-entries')->name('recurring-entries.')->group(function (): void {
+                    Route::get('/', [RecurringEntryController::class, 'index'])->name('index');
+                    Route::post('/', [RecurringEntryController::class, 'store'])->name('store');
+                    Route::post('promotion-preview', [RecurringEntryController::class, 'previewPromotion'])->name('promotion-preview');
+                    Route::post('exchange-preview', [RecurringEntryController::class, 'previewExchangeSnapshot'])->name('exchange-preview');
+                    Route::post('tracked-items', [RecurringEntryController::class, 'storeTrackedItemOption'])->name('tracked-items.store');
+                    Route::get('{plan}/refund', [RecurringPlanRefundController::class, 'preview'])->whereUuid('plan')->name('plan-refund.preview');
+                    Route::post('{plan}/refund', [RecurringPlanRefundController::class, 'store'])->whereUuid('plan')->name('plan-refund.store');
+
+                    Route::prefix('{recurringEntry:uuid}')->whereUuid('recurringEntry')->group(function (): void {
+                        Route::get('/', [RecurringEntryController::class, 'show'])->name('show');
+                        Route::patch('/', [RecurringEntryController::class, 'update'])->name('update');
+                        Route::delete('/', [RecurringEntryController::class, 'destroy'])->name('destroy');
+                        Route::patch('restore', [RecurringEntryController::class, 'restore'])->withTrashed()->name('restore');
+                        foreach (['pause', 'interrupt', 'reactivate', 'resume', 'cancel'] as $action) {
+                            Route::patch($action, [RecurringEntryController::class, $action])->name($action);
+                        }
+                        Route::patch('installment-distribution', [RecurringEntryController::class, 'updateInstallmentDistribution'])->name('installment-distribution.update');
+                        Route::patch('price-conditions', [RecurringEntryPriceConditionsController::class, 'update'])->name('price-conditions.update');
+                        Route::post('manual-costs', [RecurringEntryManualCostController::class, 'store'])->name('manual-costs.store');
+                        Route::patch('manual-costs/{manualCost:uuid}', [RecurringEntryManualCostController::class, 'update'])->whereUuid('manualCost')->scopeBindings()->name('manual-costs.update');
+                        Route::delete('manual-costs/{manualCost:uuid}', [RecurringEntryManualCostController::class, 'destroy'])->whereUuid('manualCost')->scopeBindings()->name('manual-costs.destroy');
+
+                        Route::prefix('occurrences/{occurrence:uuid}')->whereUuid('occurrence')->name('occurrences.')->group(function (): void {
+                            Route::post('manage-payment', [RecurringEntryOccurrenceController::class, 'manage'])->name('manage-payment');
+                            Route::post('convert', [RecurringEntryOccurrenceController::class, 'convert'])->name('convert');
+                            Route::delete('conversion', [RecurringEntryOccurrenceController::class, 'undoConversion'])->name('undo-conversion');
+                            Route::get('payment-candidates', [RecurringEntryOccurrenceController::class, 'paymentCandidates'])->name('payment-candidates');
+                            Route::post('payments', [RecurringEntryOccurrenceController::class, 'allocatePayment'])->name('payments.store');
+                            Route::patch('amount', [RecurringEntryOccurrenceController::class, 'updateAmount'])->name('amount.update');
+                            Route::patch('override', [RecurringEntryOccurrenceController::class, 'update'])->name('override.update');
+                            foreach (['skip', 'restore', 'cancel'] as $action) {
+                                Route::patch($action, [RecurringEntryOccurrenceController::class, $action])->name($action);
+                            }
+                        });
+                    });
+                });
+                Route::post('recurring-transactions/{transaction:uuid}/refund', [RecurringEntryTransactionController::class, 'refund'])->whereUuid('transaction')->name('recurring-transactions.refund');
+
+                Route::post('compound-recurring-entries', [CompoundRecurringEntryController::class, 'store'])->name('compound-recurring-entries.store');
+                Route::post('compound-recurring-entries/{compoundRecurringEntry:uuid}/components', [CompoundRecurringEntryController::class, 'add'])->whereUuid('compoundRecurringEntry')->name('compound-recurring-entries.components.store');
+                Route::patch('recurring-entries/{compoundRecurringEntry:uuid}/components/{component:uuid}/archive', [CompoundRecurringEntryController::class, 'archive'])->whereUuid(['compoundRecurringEntry', 'component'])->name('recurring-entries.components.archive');
+
+                Route::prefix('salary-employments/{salaryEmployment:uuid}')->whereUuid('salaryEmployment')->name('salary-employments.')->group(function (): void {
+                    Route::get('/', [SalaryEmploymentController::class, 'show'])->name('show');
+                    Route::patch('/', [SalaryEmploymentController::class, 'update'])->name('update');
+                    Route::patch('end', [SalaryEmploymentController::class, 'end'])->name('end');
+                    Route::patch('occurrences/{detail}', [SalaryEmploymentController::class, 'updateOccurrence'])->whereNumber('detail')->name('occurrences.update');
+                    Route::post('occurrences/{detail}/explain', [SalaryEmploymentController::class, 'explain'])->whereNumber('detail')->name('occurrences.explain');
+                });
 
                 Route::prefix('imports')->name('imports.')->middleware('feature.imports')->group(function (): void {
                     Route::get('/', [ImportController::class, 'index'])->name('index');

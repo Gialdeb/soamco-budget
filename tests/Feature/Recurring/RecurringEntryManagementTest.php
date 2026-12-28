@@ -13,10 +13,8 @@ use App\Enums\TransactionDirectionEnum;
 use App\Enums\TransactionKindEnum;
 use App\Models\Account;
 use App\Models\AccountMembership;
-use App\Models\AccountType;
 use App\Models\Category;
 use App\Models\ExchangeRate;
-use App\Models\Merchant;
 use App\Models\RecurringEntry;
 use App\Models\RecurringEntryOccurrence;
 use App\Models\RecurringPlanRefund;
@@ -2585,83 +2583,6 @@ test('refund endpoint refunds eligible transactions and blocks forbidden cases',
         ->assertSessionHasErrors('transaction');
 });
 
-function recurringManagementContext(): array
-{
-    $user = User::factory()->create();
-
-    UserYear::query()->create([
-        'user_id' => $user->id,
-        'year' => 2026,
-        'is_closed' => false,
-    ]);
-
-    $accountType = AccountType::query()->firstOrCreate([
-        'code' => 'payment_account',
-    ], [
-        'name' => 'Conto di pagamento',
-        'balance_nature' => 'asset',
-    ]);
-
-    $account = Account::query()->create([
-        'user_id' => $user->id,
-        'account_type_id' => $accountType->id,
-        'name' => 'Primary account',
-        'currency' => 'EUR',
-        'currency_code' => 'EUR',
-        'opening_balance' => '1000.00',
-        'current_balance' => '1000.00',
-        'is_manual' => true,
-        'is_active' => true,
-    ]);
-
-    $secondAccount = Account::query()->create([
-        'user_id' => $user->id,
-        'account_type_id' => $accountType->id,
-        'name' => 'Secondary account',
-        'currency' => 'EUR',
-        'currency_code' => 'EUR',
-        'opening_balance' => '500.00',
-        'current_balance' => '500.00',
-        'is_manual' => true,
-        'is_active' => true,
-    ]);
-
-    $scope = Scope::query()->create([
-        'user_id' => $user->id,
-        'name' => 'Family',
-        'type' => 'household',
-        'color' => '#000000',
-        'is_active' => true,
-    ]);
-
-    $category = Category::query()->create([
-        'user_id' => $user->id,
-        'name' => 'Rent',
-        'slug' => 'rent-'.fake()->unique()->slug(),
-        'direction_type' => CategoryDirectionTypeEnum::EXPENSE->value,
-        'group_type' => CategoryGroupTypeEnum::EXPENSE->value,
-        'is_active' => true,
-        'is_selectable' => true,
-    ]);
-
-    $merchant = Merchant::query()->create([
-        'user_id' => $user->id,
-        'name' => 'Landlord',
-        'normalized_name' => 'landlord',
-        'is_active' => true,
-    ]);
-
-    $trackedItem = TrackedItem::query()->create([
-        'user_id' => $user->id,
-        'name' => 'Home',
-        'slug' => 'home-'.fake()->unique()->slug(),
-        'type' => 'asset',
-        'is_active' => true,
-    ]);
-
-    return compact('user', 'account', 'secondAccount', 'scope', 'category', 'merchant', 'trackedItem');
-}
-
 test('a single recurring or installment occurrence can be skipped and restored without changing its plan', function (string $entryType) {
     $context = recurringManagementContext();
     $entry = createManagedRecurringEntry($context, $entryType === 'installment' ? [
@@ -2796,40 +2717,6 @@ test('a skipped shared occurrence cannot generate a ledger record', function () 
         ->toThrow(ValidationException::class);
     expect($occurrence->fresh()->sharedExpenseLedgerEntry)->toBeNull()->and(Transaction::query()->count())->toBe(0);
 });
-
-function recurringManagementPayload(array $context, array $overrides = []): array
-{
-    return [
-        'title' => 'Rent recurring entry',
-        'account_id' => $context['account']->id,
-        'scope_id' => $context['scope']->id,
-        'category_id' => $context['category']->id,
-        'tracked_item_id' => $context['trackedItem']->id,
-        'merchant_id' => $context['merchant']->id,
-        'description' => 'Recurring rent payment',
-        'notes' => 'Recurring management notes',
-        'direction' => TransactionDirectionEnum::EXPENSE->value,
-        'currency' => 'EUR',
-        'entry_type' => RecurringEntryTypeEnum::RECURRING->value,
-        'status' => RecurringEntryStatusEnum::ACTIVE->value,
-        'recurrence_type' => RecurringEntryRecurrenceTypeEnum::MONTHLY->value,
-        'recurrence_interval' => 1,
-        'recurrence_rule' => ['mode' => 'day_of_month', 'day' => 15],
-        'start_date' => '2026-01-15',
-        'end_date' => null,
-        'end_mode' => RecurringEndModeEnum::NEVER->value,
-        'occurrences_limit' => null,
-        'expected_amount' => 50,
-        'is_amount_variable' => false,
-        'total_amount' => null,
-        'installments_count' => null,
-        'auto_generate_occurrences' => true,
-        'auto_create_transaction' => false,
-        'is_active' => true,
-        'reminder_days_before' => [],
-        ...$overrides,
-    ];
-}
 
 function createManagedRecurringEntry(array $context, array $overrides = []): RecurringEntry
 {
