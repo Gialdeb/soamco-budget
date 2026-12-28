@@ -95,3 +95,18 @@ it('manages banks', function () {
     $this->patchJson(route('api.v1.banks.toggle-active', $uuid))->assertSuccessful();
     $this->deleteJson(route('api.v1.banks.destroy', $uuid))->assertSuccessful();
 });
+
+it('lists exchange rates and downloads an export', function () {
+    $this->getJson(route('api.v1.exchange-rates.index'))
+        ->assertSuccessful()
+        ->assertJsonStructure(['exchange_rates' => ['data'], 'options' => ['currencies']]);
+
+    $this->getJson(route('api.v1.exports.index'))
+        ->assertSuccessful()
+        ->assertJsonStructure(['exportPage' => ['datasets', 'period_presets', 'defaults']]);
+
+    $response = $this->get(route('api.v1.exports.download', ['dataset' => 'transactions', 'format' => 'csv', 'period_preset' => 'all_time']));
+
+    $response->assertSuccessful();
+    expect($response->headers->get('content-disposition'))->toContain('attachment');
+});

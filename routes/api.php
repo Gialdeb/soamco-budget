@@ -9,18 +9,28 @@ use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\SessionController;
 use App\Http\Controllers\Api\V1\Shared\AccountController;
 use App\Http\Controllers\Api\V1\Shared\AccountInvitationOnboardingController;
+use App\Http\Controllers\Api\V1\Shared\AccountReportExportController;
 use App\Http\Controllers\Api\V1\Shared\AccountSharingController;
 use App\Http\Controllers\Api\V1\Shared\AutomaticPaymentVerificationController;
 use App\Http\Controllers\Api\V1\Shared\BankController;
 use App\Http\Controllers\Api\V1\Shared\BrandCatalogController;
+use App\Http\Controllers\Api\V1\Shared\BudgetPlanningController;
 use App\Http\Controllers\Api\V1\Shared\CategoryController;
+use App\Http\Controllers\Api\V1\Shared\ChangelogFeedController;
 use App\Http\Controllers\Api\V1\Shared\CompoundRecurringEntryController;
 use App\Http\Controllers\Api\V1\Shared\CounterpartyPaymentController;
 use App\Http\Controllers\Api\V1\Shared\CreditDebtController;
 use App\Http\Controllers\Api\V1\Shared\CreditDebtPaymentController;
 use App\Http\Controllers\Api\V1\Shared\EntrySearchController;
+use App\Http\Controllers\Api\V1\Shared\ExchangeRateController;
+use App\Http\Controllers\Api\V1\Shared\ExportController;
+use App\Http\Controllers\Api\V1\Shared\HelpCenterArticleController;
+use App\Http\Controllers\Api\V1\Shared\HelpCenterController;
+use App\Http\Controllers\Api\V1\Shared\HelpCenterSectionController;
 use App\Http\Controllers\Api\V1\Shared\ImportController;
+use App\Http\Controllers\Api\V1\Shared\MonthlyRecapController;
 use App\Http\Controllers\Api\V1\Shared\MoveTrackedItemMovementsController;
+use App\Http\Controllers\Api\V1\Shared\NotificationInboxController;
 use App\Http\Controllers\Api\V1\Shared\ProfileSettingsController;
 use App\Http\Controllers\Api\V1\Shared\RecurringEntryController;
 use App\Http\Controllers\Api\V1\Shared\RecurringEntryManualCostController;
@@ -28,10 +38,12 @@ use App\Http\Controllers\Api\V1\Shared\RecurringEntryOccurrenceController;
 use App\Http\Controllers\Api\V1\Shared\RecurringEntryPriceConditionsController;
 use App\Http\Controllers\Api\V1\Shared\RecurringEntryTransactionController;
 use App\Http\Controllers\Api\V1\Shared\RecurringPlanRefundController;
+use App\Http\Controllers\Api\V1\Shared\ReportController;
 use App\Http\Controllers\Api\V1\Shared\SalaryEmploymentController;
 use App\Http\Controllers\Api\V1\Shared\SharedCategoryController;
 use App\Http\Controllers\Api\V1\Shared\SharedExpenseController;
 use App\Http\Controllers\Api\V1\Shared\SharedExpenseSettlementController;
+use App\Http\Controllers\Api\V1\Shared\SupportRequestController;
 use App\Http\Controllers\Api\V1\Shared\TrackedItemController;
 use App\Http\Controllers\Api\V1\Shared\TrackedItemLogoController;
 use App\Http\Controllers\Api\V1\Shared\TransactionsController;
@@ -55,6 +67,15 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::post('auth/two-factor', [AuthController::class, 'twoFactor'])->middleware('throttle:5,1,api-two-factor')->name('two-factor');
         Route::post('auth/password/code', [PasswordCodeController::class, 'store'])->middleware('throttle:5,1,api-password-code')->name('password.code');
         Route::post('auth/password/reset', [PasswordCodeController::class, 'update'])->middleware('throttle:5,1,api-password-reset')->name('password.reset');
+    });
+
+    // Public on the web too.
+    Route::middleware([SetApplicationLocaleMiddleware::class, AnswerWebActionsAsApi::class])->group(function (): void {
+        Route::get('help-center', [HelpCenterController::class, 'index'])->name('help-center.index');
+        Route::get('help-center/sections/{knowledgeSection:slug}', [HelpCenterSectionController::class, 'show'])->name('help-center.sections.show');
+        Route::get('help-center/articles/{knowledgeArticle:slug}', [HelpCenterArticleController::class, 'show'])->name('help-center.articles.show');
+        Route::get('changelog', [ChangelogFeedController::class, 'index'])->name('changelog.index');
+        Route::get('changelog/{versionLabel}', [ChangelogFeedController::class, 'show'])->name('changelog.show');
     });
 
     Route::get('avatars/{user:uuid}', [ProfileController::class, 'avatar'])->whereUuid('user')->middleware('signed')->name('avatars.show');
@@ -105,6 +126,9 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::patch('years/{userYear:uuid}/activate', [UserYearController::class, 'activate'])->whereUuid('userYear')->name('years.activate');
                 Route::delete('years/{userYear:uuid}', [UserYearController::class, 'destroy'])->whereUuid('userYear')->name('years.destroy');
                 Route::patch('profile/currency', [UserCurrencyController::class, 'update'])->name('profile.currency');
+                Route::get('exchange-rates', [ExchangeRateController::class, 'edit'])->name('exchange-rates.index');
+                Route::get('exports', [ExportController::class, 'edit'])->name('exports.index');
+                Route::get('exports/download', [ExportController::class, 'download'])->name('exports.download');
 
                 Route::prefix('banks')->name('banks.')->group(function (): void {
                     Route::get('/', [BankController::class, 'index'])->name('index');
@@ -210,6 +234,42 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                     Route::delete('settlements/{settlement}', [SharedExpenseSettlementController::class, 'destroy'])->whereUuid('settlement')->name('settlements.destroy');
                     Route::post('{counterparty:uuid}/prepare-payments', [SharedExpenseController::class, 'preparePayments'])->whereUuid('counterparty')->name('payments.prepare');
                     Route::post('{counterparty}/settlements', [SharedExpenseSettlementController::class, 'store'])->whereUuid('counterparty')->name('settlements.store');
+                });
+
+                Route::prefix('reports')->name('reports.')->middleware('feature.reports')->group(function (): void {
+                    Route::get('/', [ReportController::class, 'index'])->name('index');
+                    Route::get('kpis', [ReportController::class, 'kpis'])->middleware('feature.reports:kpis')->name('kpis');
+                    Route::get('categories', [ReportController::class, 'categories'])->middleware('feature.reports:categories')->name('categories');
+                    Route::get('category-analysis', [ReportController::class, 'categoryAnalysis'])->middleware('feature.reports:category_analysis')->name('category-analysis');
+                    Route::get('category-analysis/export', [ReportController::class, 'exportCategoryAnalysis'])->middleware('feature.reports:category_analysis')->name('category-analysis.export');
+                    Route::get('category-analysis/export/pdf', [ReportController::class, 'exportCategoryAnalysisPdf'])->middleware('feature.reports:category_analysis')->name('category-analysis.export-pdf');
+                    Route::get('accounts', [ReportController::class, 'accounts'])->middleware('feature.reports:accounts')->name('accounts');
+                    Route::get('accounts/export', AccountReportExportController::class)->middleware('feature.reports:accounts')->name('accounts.export');
+                });
+
+                Route::get('budget-planning', [BudgetPlanningController::class, 'index'])->name('budget-planning.index');
+                Route::patch('budget-planning/cell', [BudgetPlanningController::class, 'updateCell'])->name('budget-planning.update-cell');
+                Route::post('budget-planning/copy-previous-year', [BudgetPlanningController::class, 'copyPreviousYear'])->name('budget-planning.copy-previous-year');
+
+                Route::prefix('monthly-recap/{year}/{month}')->name('monthly-recap.')
+                    ->where(['year' => '[1-9][0-9]{0,3}', 'month' => '0?[1-9]|1[0-2]'])
+                    ->group(function (): void {
+                        Route::get('/', [MonthlyRecapController::class, 'show'])->name('show');
+                        Route::get('pdf', [MonthlyRecapController::class, 'pdf'])->name('pdf');
+                    });
+
+                Route::prefix('notifications')->name('notifications.')->group(function (): void {
+                    Route::get('/', [NotificationInboxController::class, 'index'])->name('index');
+                    Route::get('preview', [NotificationInboxController::class, 'preview'])->name('preview');
+                    Route::post('mark-all-read', [NotificationInboxController::class, 'markAllAsRead'])->name('mark-all-read');
+                    Route::post('{notification}/read', [NotificationInboxController::class, 'markAsRead'])->whereUuid('notification')->name('mark-as-read');
+                    Route::delete('{notification}', [NotificationInboxController::class, 'destroy'])->whereUuid('notification')->name('destroy');
+                });
+
+                Route::prefix('support')->name('support.')->group(function (): void {
+                    Route::get('/', [SupportRequestController::class, 'index'])->name('index');
+                    Route::post('requests', [SupportRequestController::class, 'store'])->name('requests.store');
+                    Route::post('requests/{supportRequest:uuid}/messages', [SupportRequestController::class, 'reply'])->whereUuid('supportRequest')->name('requests.messages.store');
                 });
 
                 Route::get('entry-search', [EntrySearchController::class, 'index'])->name('entry-search');
