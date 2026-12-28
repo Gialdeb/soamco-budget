@@ -4,8 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\AccountTypeCodeEnum;
 use App\Services\Billing\DashboardSupportPromptService;
-use App\Services\Dashboard\DashboardService;
-use App\Services\Dashboard\MonthlyFinancialRecapService;
+use App\Services\Dashboard\DashboardReadService;
 use App\Supports\ManagementContextResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -16,8 +15,7 @@ use Inertia\Response;
 class DashboardController extends Controller
 {
     public function __construct(
-        protected DashboardService $dashboardService,
-        protected MonthlyFinancialRecapService $monthlyFinancialRecapService,
+        protected DashboardReadService $dashboardReadService,
         protected ManagementContextResolver $managementContextResolver,
         protected DashboardSupportPromptService $dashboardSupportPromptService,
     ) {}
@@ -36,12 +34,7 @@ class DashboardController extends Controller
 
         $this->managementContextResolver->persist($user, $year, $month);
 
-        $data = $this->dashboardService->build($user, $year, $month, $accountScope, $accountUuid);
-        $data['monthly_recap'] = $this->monthlyFinancialRecapService->previousClosedMonth(
-            $user,
-            $accountScope,
-            $accountUuid,
-        );
+        $data = $this->dashboardReadService->forPeriod($user, $year, $month, $accountScope, $accountUuid);
 
         if ($request->routeIs('dashboard.data') || $request->expectsJson()) {
             return response()->json($data);
@@ -82,12 +75,7 @@ class DashboardController extends Controller
 
         $this->managementContextResolver->persist($user, $year, $month);
 
-        $data = $this->dashboardService->build($user, $year, $month, $accountScope, $accountUuid);
-        $data['monthly_recap'] = $this->monthlyFinancialRecapService->previousClosedMonth(
-            $user,
-            $accountScope,
-            $accountUuid,
-        );
+        $data = $this->dashboardReadService->forPeriod($user, $year, $month, $accountScope, $accountUuid);
 
         return Inertia::render('dashboard/DashboardLegacy', [
             'dashboard' => $data,

@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\EmailVerificationController;
+use App\Http\Controllers\Api\V1\FeatureController;
 use App\Http\Controllers\Api\V1\PasswordCodeController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\SessionController;
@@ -29,6 +31,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::put('auth/password', [ProfileController::class, 'updatePassword'])->middleware('throttle:6,1,api-password')->name('password.update');
         Route::post('auth/email/verification-code', [EmailVerificationController::class, 'store'])->middleware('throttle:6,1,api-email-code')->name('email.code');
         Route::post('auth/email/verify', [EmailVerificationController::class, 'update'])->middleware('throttle:6,1,api-email-verify')->name('email.verify');
+        Route::get('features', FeatureController::class)->name('features');
         Route::get('profile', [ProfileController::class, 'show'])->name('profile.show');
         Route::put('profile', [ProfileController::class, 'update'])->name('profile.update');
         Route::delete('profile', [ProfileController::class, 'destroy'])->middleware('throttle:6,1,api-delete-account')->name('profile.destroy');
@@ -39,5 +42,10 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::delete('sessions', [SessionController::class, 'destroyOthers'])->name('sessions.destroy-others');
         Route::delete('sessions/web/{sessionId}', [SessionController::class, 'destroyWeb'])->name('sessions.web.destroy');
         Route::delete('sessions/app/{tokenId}', [SessionController::class, 'destroyApp'])->whereNumber('tokenId')->name('sessions.app.destroy');
+
+        // Financial data needs a verified email, as on the web.
+        Route::middleware('verified')->group(function (): void {
+            Route::get('dashboard', [DashboardController::class, 'show'])->name('dashboard');
+        });
     });
 });

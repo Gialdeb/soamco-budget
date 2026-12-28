@@ -16,6 +16,7 @@ use App\Support\Pwa\PwaManifestData;
 use App\Support\Seo\PublicPageSeoResolver;
 use App\Supports\CategoryHierarchy;
 use App\Supports\Currency\CurrencySupport;
+use App\Supports\EnabledFeatures;
 use App\Supports\Locale\LocaleResolver;
 use App\Supports\ManagementContextResolver;
 use Illuminate\Database\Eloquent\Builder;
@@ -74,17 +75,7 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $this->sharedAuthUser($request),
             ],
-            'features' => [
-                'imports_enabled' => (bool) config('features.imports.enabled'),
-                'reports_enabled' => (bool) config('features.reports.enabled'),
-                'credits_debts_enabled' => (bool) config('features.credits_debts.enabled'),
-                'report_sections' => [
-                    'kpis_enabled' => (bool) config('features.reports.sections.kpis'),
-                    'categories_enabled' => (bool) config('features.reports.sections.categories'),
-                    'accounts_enabled' => (bool) config('features.reports.sections.accounts'),
-                ],
-                'push_notifications_enabled' => (bool) config('features.push_notifications.enabled'),
-            ],
+            'features' => EnabledFeatures::toArray(),
             'maintenanceState' => fn (): array => [
                 'active' => app()->isDownForMaintenance(),
                 'status' => app()->isDownForMaintenance() ? 'active' : 'inactive',
