@@ -24,6 +24,7 @@ use App\Models\UserYear;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 /*
@@ -305,4 +306,12 @@ function recurringManagementPayload(array $context, array $overrides = []): arra
         'reminder_days_before' => [],
         ...$overrides,
     ];
+}
+
+/** @return array<string, string> Authorization header of a mobile client. */
+function managerHeaders(User $user): array
+{
+    $user->assignRole(Role::findOrCreate('user'));
+
+    return ['Authorization' => 'Bearer '.$user->createToken('iOS')->plainTextToken];
 }

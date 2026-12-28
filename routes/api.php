@@ -8,11 +8,16 @@ use App\Http\Controllers\Api\V1\PasswordCodeController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\SessionController;
 use App\Http\Controllers\Api\V1\Shared\AccountController;
+use App\Http\Controllers\Api\V1\Shared\AccountInvitationOnboardingController;
+use App\Http\Controllers\Api\V1\Shared\AccountSharingController;
 use App\Http\Controllers\Api\V1\Shared\AutomaticPaymentVerificationController;
 use App\Http\Controllers\Api\V1\Shared\BankController;
 use App\Http\Controllers\Api\V1\Shared\BrandCatalogController;
 use App\Http\Controllers\Api\V1\Shared\CategoryController;
 use App\Http\Controllers\Api\V1\Shared\CompoundRecurringEntryController;
+use App\Http\Controllers\Api\V1\Shared\CounterpartyPaymentController;
+use App\Http\Controllers\Api\V1\Shared\CreditDebtController;
+use App\Http\Controllers\Api\V1\Shared\CreditDebtPaymentController;
 use App\Http\Controllers\Api\V1\Shared\EntrySearchController;
 use App\Http\Controllers\Api\V1\Shared\ImportController;
 use App\Http\Controllers\Api\V1\Shared\MoveTrackedItemMovementsController;
@@ -24,6 +29,9 @@ use App\Http\Controllers\Api\V1\Shared\RecurringEntryPriceConditionsController;
 use App\Http\Controllers\Api\V1\Shared\RecurringEntryTransactionController;
 use App\Http\Controllers\Api\V1\Shared\RecurringPlanRefundController;
 use App\Http\Controllers\Api\V1\Shared\SalaryEmploymentController;
+use App\Http\Controllers\Api\V1\Shared\SharedCategoryController;
+use App\Http\Controllers\Api\V1\Shared\SharedExpenseController;
+use App\Http\Controllers\Api\V1\Shared\SharedExpenseSettlementController;
 use App\Http\Controllers\Api\V1\Shared\TrackedItemController;
 use App\Http\Controllers\Api\V1\Shared\TrackedItemLogoController;
 use App\Http\Controllers\Api\V1\Shared\TransactionsController;
@@ -74,6 +82,8 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::patch('preferences/locale', [ProfileSettingsController::class, 'updateLocale'])->name('preferences.locale');
             Route::get('preferences/notifications', [ProfileSettingsController::class, 'notificationPreferences'])->name('preferences.notifications.show');
             Route::patch('preferences/notifications', [ProfileSettingsController::class, 'updateNotificationPreferences'])->name('preferences.notifications.update');
+            Route::get('account-invitations/{accountInvitation}', [AccountInvitationOnboardingController::class, 'show'])->whereUuid('accountInvitation')->name('account-invitations.show');
+            Route::post('account-invitations/{accountInvitation}/accept', [AccountInvitationOnboardingController::class, 'acceptAuthenticated'])->whereUuid('accountInvitation')->name('account-invitations.accept');
         });
 
         // Financial data needs a verified email, as on the web.
@@ -143,6 +153,65 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::get('brands', [BrandCatalogController::class, 'index'])->middleware('throttle:60,1,api-brands')->name('brands.index');
                 Route::get('tracked-item-logos/{websiteIdentity:uuid}', [TrackedItemLogoController::class, 'show'])->whereUuid('websiteIdentity')->name('tracked-item-logos.show');
 
+                Route::post('tracked-items/shared/{account:uuid}/materialize-personal', [TrackedItemController::class, 'materialize'])->whereUuid('account')->name('tracked-items.materialize');
+
+                Route::prefix('shared-categories')->name('shared-categories.')->group(function (): void {
+                    Route::get('/', [SharedCategoryController::class, 'index'])->name('index');
+                    Route::post('{account:uuid}', [SharedCategoryController::class, 'store'])->whereUuid('account')->name('store');
+                    Route::post('{account:uuid}/materialize-personal', [SharedCategoryController::class, 'materialize'])->whereUuid('account')->name('materialize');
+                    Route::patch('{account:uuid}/{category:uuid}', [SharedCategoryController::class, 'update'])->whereUuid(['account', 'category'])->name('update');
+                    Route::patch('{account:uuid}/{category:uuid}/toggle-active', [SharedCategoryController::class, 'toggleActive'])->whereUuid(['account', 'category'])->name('toggle-active');
+                    Route::delete('{account:uuid}/{category:uuid}', [SharedCategoryController::class, 'destroy'])->whereUuid(['account', 'category'])->name('destroy');
+                });
+
+                Route::prefix('sharing')->name('sharing.')->group(function (): void {
+                    Route::get('accounts/{account}/members', [AccountSharingController::class, 'members'])->name('accounts.members');
+                    Route::get('accounts/{account}/invitations', [AccountSharingController::class, 'invitations'])->name('accounts.invitations');
+                    Route::post('accounts/{account}/invitations', [AccountSharingController::class, 'invite'])->name('accounts.invitations.store');
+                    Route::post('account-invitations/{accountInvitation}/accept', [AccountSharingController::class, 'accept'])->name('account-invitations.accept');
+                    Route::post('account-memberships/{accountMembership}/leave', [AccountSharingController::class, 'leave'])->name('account-memberships.leave');
+                    Route::post('account-memberships/{accountMembership}/revoke', [AccountSharingController::class, 'revoke'])->name('account-memberships.revoke');
+                    Route::post('account-memberships/{accountMembership}/restore', [AccountSharingController::class, 'restore'])->name('account-memberships.restore');
+                    Route::patch('account-memberships/{accountMembership}/role', [AccountSharingController::class, 'updateRole'])->name('account-memberships.update-role');
+                });
+
+                Route::prefix('credits-debts')->name('credits-debts.')->middleware('feature.credits-debts')->group(function (): void {
+                    Route::get('/', [CreditDebtController::class, 'index'])->name('index');
+                    Route::post('/', [CreditDebtController::class, 'store'])->name('store');
+                    Route::prefix('{creditDebtItem:uuid}')->whereUuid('creditDebtItem')->group(function (): void {
+                        Route::get('/', [CreditDebtController::class, 'show'])->name('show');
+                        Route::put('/', [CreditDebtController::class, 'update'])->name('update');
+                        Route::delete('/', [CreditDebtController::class, 'destroy'])->name('destroy');
+                        Route::post('payments', [CreditDebtPaymentController::class, 'store'])->name('payments.store');
+                        Route::delete('payments/{payment:uuid}', [CreditDebtPaymentController::class, 'destroy'])->whereUuid('payment')->name('payments.destroy');
+                    });
+                });
+
+                Route::prefix('counterparties/{relation:uuid}')->whereUuid('relation')->name('counterparties.')->group(function (): void {
+                    Route::get('/', [CounterpartyPaymentController::class, 'show'])->name('show');
+                    Route::post('activate', [CounterpartyPaymentController::class, 'activate'])->name('activate');
+                    Route::post('compensations', [CounterpartyPaymentController::class, 'compensate'])->name('compensations.store');
+                    Route::post('compensations/{entry:uuid}/reverse', [CounterpartyPaymentController::class, 'reverseCompensation'])->whereUuid('entry')->name('compensations.reverse');
+                    Route::post('payments', [CounterpartyPaymentController::class, 'store'])->name('payments.store');
+                    Route::prefix('payments/{payment:uuid}')->whereUuid('payment')->name('payments.')->group(function (): void {
+                        Route::patch('/', [CounterpartyPaymentController::class, 'update'])->name('update');
+                        Route::delete('/', [CounterpartyPaymentController::class, 'destroy'])->name('destroy');
+                        Route::patch('allocations', [CounterpartyPaymentController::class, 'allocations'])->name('allocations');
+                        Route::post('returns', [CounterpartyPaymentController::class, 'returnMoney'])->name('returns');
+                    });
+                });
+
+                Route::prefix('shared-expenses')->name('shared-expenses.')->group(function (): void {
+                    Route::get('/', [SharedExpenseController::class, 'index'])->name('index');
+                    Route::post('counterparties', [SharedExpenseController::class, 'storeCounterparty'])->name('counterparties.store');
+                    Route::delete('ledger/{ledger:uuid}', [SharedExpenseController::class, 'destroyLedger'])->whereUuid('ledger')->name('ledger.destroy');
+                    Route::patch('references/{kind}/{uuid}', [SharedExpenseController::class, 'resolveReference'])->whereIn('kind', ['transaction', 'ledger'])->whereUuid('uuid')->name('references.resolve');
+                    Route::patch('settlements/{settlement}', [SharedExpenseSettlementController::class, 'update'])->whereUuid('settlement')->name('settlements.update');
+                    Route::delete('settlements/{settlement}', [SharedExpenseSettlementController::class, 'destroy'])->whereUuid('settlement')->name('settlements.destroy');
+                    Route::post('{counterparty:uuid}/prepare-payments', [SharedExpenseController::class, 'preparePayments'])->whereUuid('counterparty')->name('payments.prepare');
+                    Route::post('{counterparty}/settlements', [SharedExpenseSettlementController::class, 'store'])->whereUuid('counterparty')->name('settlements.store');
+                });
+
                 Route::get('entry-search', [EntrySearchController::class, 'index'])->name('entry-search');
 
                 Route::get('transactions', [TransactionsController::class, 'index'])->name('transactions.index');
@@ -152,6 +221,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                     ->group(function (): void {
                         Route::get('/', [TransactionsController::class, 'show'])->name('show');
                         Route::post('/', [TransactionsController::class, 'store'])->name('store');
+                        Route::patch('shared-ledger/{ledger:uuid}', [TransactionsController::class, 'updateSharedLedger'])->whereUuid('ledger')->name('shared-ledger.update');
                         Route::post('balance-adjustment-preview', [TransactionsController::class, 'previewBalanceAdjustment'])->name('balance-adjustment-preview');
                         Route::post('exchange-preview', [TransactionsController::class, 'previewExchangeSnapshot'])->name('exchange-preview');
                         Route::patch('{transaction:uuid}', [TransactionsController::class, 'update'])->whereUuid('transaction')->name('update');

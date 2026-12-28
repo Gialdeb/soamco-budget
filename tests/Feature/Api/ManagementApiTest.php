@@ -4,14 +4,6 @@ use App\Models\Account;
 use App\Models\Category;
 use App\Models\TrackedItem;
 use App\Models\User;
-use Spatie\Permission\Models\Role;
-
-function managerHeaders(User $user): array
-{
-    $user->assignRole(Role::findOrCreate('user'));
-
-    return ['Authorization' => 'Bearer '.$user->createToken('iOS')->plainTextToken];
-}
 
 it('manages categories with the web rules', function () {
     $user = User::factory()->create();

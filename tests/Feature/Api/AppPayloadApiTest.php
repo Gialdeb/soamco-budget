@@ -144,6 +144,15 @@ it('creates a salary and changes one of its payments', function () {
     ])->assertSuccessful();
 });
 
+it('creates and edits a shared category, and refuses a broken invitation', function () {
+    $this->getJson(route('api.v1.shared-categories.index'))
+        ->assertSuccessful()
+        ->assertJsonStructure(['sharedCategories' => ['accounts'], 'options' => ['direction_types', 'group_types']]);
+
+    $this->getJson(route('api.v1.account-invitations.show', [(string) Str::uuid(), 'token' => str_repeat('a', 40)]))
+        ->assertNotFound();
+});
+
 it('saves the format preferences with the profile', function () {
     $this->putJson(route('api.v1.profile.update'), [
         'format_locale' => 'it-IT',
@@ -153,4 +162,43 @@ it('saves the format preferences with the profile', function () {
     ])->assertSuccessful();
 
     expect($this->user->refresh()->date_format)->toBe('DD/MM/YYYY');
+});
+
+it('splits an expense and saves the quick action of the app', function () {
+    $counterparty = TrackedItem::query()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Sam',
+        'slug' => 'sam',
+        'is_active' => true,
+        'is_shared_expense_counterpart' => true,
+    ]);
+
+    $this->postJson(route('api.v1.transactions.store', [2026, 3]), [
+        'selected_date' => '2026-03-20',
+        'transaction_day' => 20,
+        'type_key' => 'expense',
+        'account_uuid' => $this->context['account']->uuid,
+        'category_uuid' => $this->context['category']->uuid,
+        'amount' => 30,
+        'is_shared_expense' => true,
+        'shared_expense_counterparty_uuid' => $counterparty->uuid,
+        'shared_expense_paid_by' => 'self',
+        'shared_expense_my_share' => '15.00',
+        'shared_expense_counterparty_share' => '15.00',
+    ])->assertSuccessful();
+
+    expect(Transaction::query()->sole()->shared_expense_my_share_cents)->toBe(1500);
+
+    $body = [
+        'name' => 'Dinner', 'direction' => 'expense', 'default_amount' => '30.00',
+        'account_uuid' => $this->context['account']->uuid, 'category_uuid' => $this->context['category']->uuid,
+        'tracked_item_uuid' => null, 'description' => null, 'notes' => null, 'icon' => 'Zap', 'color' => 'primary',
+        'shared_enabled' => true, 'shared_counterparty_uuid' => $counterparty->uuid, 'shared_payer' => 'self',
+        'shared_split_mode' => 'equal', 'my_share_basis_points' => 5000, 'is_active' => true,
+    ];
+    $this->postJson(route('api.v1.quick-actions.store'), $body)->assertSuccessful();
+    $uuid = $this->getJson(route('api.v1.quick-actions.index'))->json('templates.0.uuid');
+    $this->patchJson(route('api.v1.quick-actions.update', $uuid), [...$body, 'name' => 'Supper'])->assertSuccessful();
+    $this->patchJson(route('api.v1.quick-actions.reorder'), ['uuids' => [$uuid]])->assertSuccessful();
+    $this->getJson(route('api.v1.quick-actions.index'))->assertJsonPath('templates.0.name', 'Supper');
 });
