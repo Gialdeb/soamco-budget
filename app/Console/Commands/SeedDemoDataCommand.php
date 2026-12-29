@@ -5,22 +5,24 @@ namespace App\Console\Commands;
 use App\Models\User;
 use App\Services\Demo\DemoDataGenerator;
 use Illuminate\Console\Command;
+use Illuminate\Console\ConfirmableTrait;
 use Illuminate\Support\Facades\DB;
 
 class SeedDemoDataCommand extends Command
 {
+    use ConfirmableTrait;
+
     protected $signature = 'demo:seed
         {--email=demo@soamco.test : Email of the demo user; a partner user is created next to it}
         {--password=Demo@123! : Password of both demo users}
-        {--fresh : Delete the existing demo users and their data first}';
+        {--fresh : Delete the existing demo users and their data first}
+        {--force : Skip the confirmation asked in production}';
 
     protected $description = 'Create coherent demo data for every area of the application';
 
     public function handle(DemoDataGenerator $generator): int
     {
-        if (app()->isProduction()) {
-            $this->error('demo:seed cannot run in production.');
-
+        if (! $this->confirmToProceed()) {
             return self::FAILURE;
         }
 
