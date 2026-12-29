@@ -58,6 +58,7 @@ class PublicPageSeoResolver
             'help-center.index',
             'terms-of-service',
             'privacy',
+            'account-deletion',
         ];
     }
 

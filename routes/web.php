@@ -69,6 +69,7 @@ Route::get('/help-center/articles/{knowledgeArticle:slug}', [HelpCenterArticleCo
 
 Route::inertia('/terms-of-service', 'legal/TermsOfService')->name('terms-of-service');
 Route::inertia('/privacy', 'legal/Privacy')->name('privacy');
+Route::inertia('/account/delete', 'legal/AccountDeletion')->name('account-deletion');
 Route::prefix('changelog/releases')
     ->name('changelog.releases.')
     ->group(function () {
