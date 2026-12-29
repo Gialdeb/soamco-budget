@@ -128,6 +128,12 @@ class DemoDataGenerator
     {
         $main = $this->account('Conto principale', AccountTypeCodeEnum::PAYMENT_ACCOUNT, 6500, default: true);
 
+        // Provisioned without opening balance or date, unlike the accounts created here.
+        $cash = Account::query()->where('user_id', $this->user->id)
+            ->whereRelation('accountType', 'code', AccountTypeCodeEnum::CASH_ACCOUNT->value)
+            ->firstOrFail();
+        $this->openingBalances->sync($cash, 100, 'positive', $this->start->toDateString(), $this->user);
+
         return [
             'main' => $main,
             'savings' => $this->account('Conto risparmio', AccountTypeCodeEnum::SAVINGS_ACCOUNT, 8000),
@@ -139,9 +145,7 @@ class DemoDataGenerator
                 'payment_day' => 15,
                 'auto_pay' => true,
             ]),
-            'cash' => Account::query()->where('user_id', $this->user->id)
-                ->whereRelation('accountType', 'code', AccountTypeCodeEnum::CASH_ACCOUNT->value)
-                ->firstOrFail(),
+            'cash' => $cash->refresh(),
         ];
     }
 
@@ -174,7 +178,10 @@ class DemoDataGenerator
 
         $this->openingBalances->sync($account, $opening, 'positive', $this->start->toDateString(), $this->user);
 
-        return $account->refresh();
+        // A zero opening balance clears the date, which still bounds the movements.
+        $account->refresh()->forceFill(['opening_balance_date' => $this->start->toDateString()])->save();
+
+        return $account;
     }
 
     /**
