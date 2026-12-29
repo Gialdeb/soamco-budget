@@ -15,6 +15,7 @@ use App\Models\SharedExpenseSettlement;
 use App\Models\TrackedItem;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\Accounts\DeleteUserAccountService;
 use App\Services\Counterparties\CounterpartyBackfillService;
 use App\Services\Counterparties\CounterpartyLedgerService;
 use App\Services\Counterparties\CounterpartyPaymentService;
@@ -598,4 +599,26 @@ test('the compensation endpoints offset opposite obligations and reverse the off
     $this->postJson(route('counterparties.compensations.reverse', [$relation, $compensation]), ['operation_key' => 'offset-undo'])->assertOk();
 
     expect($remaining())->toBe($before);
+});
+
+test('deleting an account erases its counterparty history and nobody else\'s', function () {
+    [$user, , $account, $relation] = publicCounterpartyFixture();
+    $payment = commonCreatedPayment($user, $relation, commonPaymentInput($account, '90.00'));
+    app(CounterpartyPaymentService::class)->cancel($user, $relation, $payment, ['operation_key' => 'cancel']);
+    [$other, , $otherAccount, $otherRelation] = publicCounterpartyFixture();
+    commonCreatedPayment($other, $otherRelation, commonPaymentInput($otherAccount));
+
+    $tables = ['counterparty_obligations', 'counterparty_payments', 'counterparty_ledger_entries', 'counterparty_allocation_entries', 'counterparty_operations', 'counterparty_source_links'];
+    $count = fn (int $relationId): array => collect($tables)->mapWithKeys(fn (string $table): array => [$table => DB::table($table)->where('relation_id', $relationId)->count()])->all();
+    $kept = $count($otherRelation->id);
+    expect(DB::table('counterparty_ledger_entries')->where('relation_id', $relation->id)->whereNotNull('reversal_of_id')->exists())->toBeTrue();
+
+    app(DeleteUserAccountService::class)->delete($user);
+
+    expect(User::query()->whereKey($user->id)->exists())->toBeFalse()
+        ->and(array_sum($count($relation->id)))->toBe(0)
+        ->and(CounterpartyRelation::query()->whereKey($relation->id)->exists())->toBeFalse()
+        ->and($count($otherRelation->id))->toBe($kept)
+        ->and(DB::table('erasure_permits')->count())->toBe(0)
+        ->and(fn () => DB::table('counterparty_ledger_entries')->where('relation_id', $otherRelation->id)->delete())->toThrow(QueryException::class, 'append-only');
 });

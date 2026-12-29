@@ -71,6 +71,10 @@ return [
             'title' => 'Termini del servizio',
             'description' => 'Termini del servizio pubblici di Soamco Budget con condizioni d’uso e regole principali.',
         ],
+        'account-deletion' => [
+            'title' => 'Eliminare l’account Soamco',
+            'description' => 'Come eliminare il tuo account Soamco e cosa succede ai tuoi dati.',
+        ],
         'privacy' => [
             'title' => 'Informativa sulla privacy',
             'description' => 'Informativa pubblica sulla privacy di Soamco Budget con dettagli su dati, trattamenti e contatti.',
