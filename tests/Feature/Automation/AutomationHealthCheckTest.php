@@ -291,3 +291,9 @@ it('does not send automation failed notifications for missing run alerts in loca
         $this->app->instance('env', $originalEnvironment);
     }
 });
+
+test('the queued health check records its own execution', function () {
+    CheckAutomationHealthJob::dispatchSync();
+
+    expect(AutomationRun::query()->where('pipeline', 'automation_health_check')->count())->toBe(1);
+});

@@ -96,6 +96,12 @@ if [[ "$*" == *"ps --status running -q app"* ]]; then echo mock-app; fi
 `,
             );
             chmodSync(docker, 0o755);
+            const notifier = join(root, 'notify');
+            writeFileSync(
+                notifier,
+                '#!/bin/sh\nprintf "%s\\n" "$1" >> "$MOCK_LOG.notify"\nexit 1\n',
+            );
+            chmodSync(notifier, 0o755);
             const result = spawnSync(
                 'bash',
                 [join(root, 'bin/deploy-production'), '--skip-pull'],
@@ -108,6 +114,7 @@ if [[ "$*" == *"ps --status running -q app"* ]]; then echo mock-app; fi
                         SOAMCO_COMPOSE_ENV_FILE: '/tmp/compose-only.env',
                         MOCK_LOG: log,
                         MOCK_FAIL: failure,
+                        SOAMCO_NOTIFY_SCRIPT: notifier,
                     },
                     encoding: 'utf8',
                 },
@@ -131,6 +138,27 @@ if [[ "$*" == *"ps --status running -q app"* ]]; then echo mock-app; fi
                 /--env-file \/tmp\/laravel-runtime\.env --env-file \/tmp\/compose-only\.env/,
             );
             assert.doesNotMatch(calls, /down -v|volume rm|image prune/);
+            const notifications = readFileSync(log + '.notify', 'utf8');
+            assert.deepEqual(
+                notifications.match(/Deploy (in corso|completato|fallito)/g),
+                ['build', 'credentials'].includes(failure)
+                    ? ['Deploy fallito']
+                    : [
+                          'Deploy in corso',
+                          failure === 'success'
+                              ? 'Deploy completato'
+                              : 'Deploy fallito',
+                      ],
+            );
+
+            if (failure !== 'success') {
+                assert.match(
+                    notifications,
+                    failure === 'health'
+                        ? /ancora in manutenzione/
+                        : /App online/,
+                );
+            }
 
             if (['build', 'credentials'].includes(failure)) {
                 assert.doesNotMatch(
