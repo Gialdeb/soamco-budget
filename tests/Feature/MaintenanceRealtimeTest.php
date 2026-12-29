@@ -1,11 +1,13 @@
 <?php
 
 use App\Events\AppMaintenanceStateUpdated;
+use Illuminate\Broadcasting\BroadcastException;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\MaintenanceModeDisabled;
 use Illuminate\Foundation\Events\MaintenanceModeEnabled;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 
 test('maintenance state update broadcasts on the global public channel', function (): void {
     $event = new AppMaintenanceStateUpdated(true);
@@ -45,6 +47,22 @@ test('laravel maintenance events broadcast active and inactive states immediatel
         AppMaintenanceStateUpdated::class,
         fn (AppMaintenanceStateUpdated $event): bool => $event->active === false,
     );
+});
+
+test('an unreachable broadcast server does not block maintenance mode', function (): void {
+    config(['broadcasting.default' => 'reverb', 'broadcasting.connections.reverb' => [
+        'driver' => 'reverb',
+        'key' => 'key',
+        'secret' => 'secret',
+        'app_id' => 'app',
+        'options' => ['host' => '127.0.0.1', 'port' => 1, 'scheme' => 'http', 'useTLS' => false],
+    ]]);
+    Exceptions::fake();
+
+    Event::dispatch(new MaintenanceModeEnabled);
+    Event::dispatch(new MaintenanceModeDisabled);
+
+    Exceptions::assertReported(BroadcastException::class);
 });
 
 test('maintenance status endpoint exposes the backend source of truth', function (): void {

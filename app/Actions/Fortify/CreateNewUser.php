@@ -37,7 +37,10 @@ class CreateNewUser implements CreatesNewUsers
         $input['number_decimal_separator'] ??= ',';
         $input['date_format'] ??= 'D MMM YYYY';
 
-        $this->recaptchaV3Verifier->assertValid($this->request, 'register');
+        // The mobile app cannot run reCAPTCHA; the API route is rate limited.
+        if (! $this->request->is('api/*')) {
+            $this->recaptchaV3Verifier->assertValid($this->request, 'register');
+        }
 
         Validator::make($input, [
             ...$this->profileRules(),

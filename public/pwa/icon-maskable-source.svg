@@ -10,11 +10,13 @@
 <stop offset="1" stop-color="white" stop-opacity="0"/>
 </linearGradient>
 </defs>
-<rect width="1024" height="1024" rx="248" fill="url(#pwa-icon-bg)"/>
-<rect width="1024" height="1024" rx="248" fill="url(#pwa-icon-glow)"/>
+<rect width="1024" height="1024" fill="url(#pwa-icon-bg)"/>
+<rect width="1024" height="1024" fill="url(#pwa-icon-glow)"/>
+<g transform="translate(512 512) scale(0.94) translate(-512 -512)">
 <rect x="300" y="515" width="90" height="224" rx="45" fill="white"/>
 <rect x="467" y="387" width="90" height="352" rx="45" fill="white"/>
 <rect x="634" y="291" width="90" height="448" rx="45" fill="white"/>
 <path d="M321 418L491 310L625 411L735 218" stroke="white" stroke-width="54" stroke-linecap="round" stroke-linejoin="round"/>
 <circle cx="735" cy="218" r="45" fill="white"/>
+</g>
 </svg>

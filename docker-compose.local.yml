@@ -1,5 +1,11 @@
+# Docker service names; they win over the host values in .env.
+x-service-hosts: &service-hosts
+  REDIS_HOST: redis
+  REVERB_HOST: reverb
+
 services:
   app:
+    environment: *service-hosts
     build:
       context: .
       dockerfile: docker/php/Dockerfile
@@ -39,6 +45,7 @@ services:
       - '${DB_FORWARD_PORT:-5434}:5432'
 
   horizon:
+    environment: *service-hosts
     build:
       context: .
       dockerfile: docker/php/Dockerfile
@@ -48,6 +55,7 @@ services:
       - ./:/var/www/html
 
   scheduler:
+    environment: *service-hosts
     build:
       context: .
       dockerfile: docker/php/Dockerfile
@@ -57,6 +65,7 @@ services:
       - ./:/var/www/html
 
   reverb:
+    environment: *service-hosts
     build:
       context: .
       dockerfile: docker/php/Dockerfile

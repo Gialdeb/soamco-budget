@@ -15,6 +15,8 @@ use App\Models\DeviceToken;
 use App\Models\NotificationTopic;
 use App\Models\User;
 use App\Models\UserNotificationPreference;
+use App\Services\Accounts\DeleteUserAccountService;
+use App\Services\Accounts\UpdateUserProfileService;
 use App\Services\Auth\ActiveSessionService;
 use App\Services\Billing\ProfileSupportSummaryService;
 use App\Services\Communication\CommunicationPreferenceCatalog;
@@ -26,16 +28,13 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
-use Spatie\Permission\Models\Role;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProfileController extends Controller
@@ -53,23 +52,11 @@ class ProfileController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $canUpdateBaseCurrency = $user->canChangeBaseCurrency();
 
         return Inertia::render('settings/Profile', [
             'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
             'status' => $request->session()->get('status'),
-            'preferences' => [
-                'locale' => $user->locale,
-                'format_locale' => $user->format_locale,
-                'number_thousands_separator' => $user->number_thousands_separator ?: '.',
-                'number_decimal_separator' => $user->number_decimal_separator ?: ',',
-                'date_format' => $user->date_format ?: 'D MMM YYYY',
-                'base_currency_code' => $user->base_currency_code,
-                'can_update_base_currency' => $canUpdateBaseCurrency,
-                'base_currency_lock_message' => $canUpdateBaseCurrency
-                    ? null
-                    : __('settings.profile.currency_locked_after_transactions'),
-            ],
+            'preferences' => $this->formatPreferences($user),
             'notification_preferences' => $this->notificationPreferencesPayload($user),
             'active_sessions' => [
                 'current_session_id' => $request->session()->getId(),
@@ -79,101 +66,21 @@ class ProfileController extends Controller
                 ),
             ],
             'support' => $this->profileSupportSummaryService->forUser($user),
-            'options' => [
-                'locales' => collect(config('locales.supported', []))
-                    ->map(
-                        fn (array $locale): array => [
-                            'code' => $locale['code'],
-                            'label' => $locale['label'],
-                        ]
-                    )
-                    ->values()
-                    ->all(),
-                'format_locales' => collect(config('currencies.format_locales', []))
-                    ->map(
-                        fn (string $label, string $code): array => [
-                            'code' => $code,
-                            'label' => $label,
-                        ]
-                    )
-                    ->values()
-                    ->all(),
-                'number_thousands_separators' => collect(config('currencies.format_preferences.thousands_separators', []))
-                    ->map(
-                        fn (string $value, string $key): array => [
-                            'key' => $key,
-                            'value' => $value,
-                        ]
-                    )
-                    ->values()
-                    ->all(),
-                'number_decimal_separators' => collect(config('currencies.format_preferences.decimal_separators', []))
-                    ->map(
-                        fn (string $value, string $key): array => [
-                            'key' => $key,
-                            'value' => $value,
-                        ]
-                    )
-                    ->values()
-                    ->all(),
-                'date_formats' => collect(config('currencies.format_preferences.date_formats', []))
-                    ->map(
-                        fn (string $value): array => [
-                            'value' => $value,
-                        ]
-                    )
-                    ->values()
-                    ->all(),
-                'base_currencies' => collect(app(CurrencySupport::class)->options())
-                    ->map(
-                        fn (array $currency): array => [
-                            'code' => $currency['code'],
-                            'name' => $currency['name'],
-                            'symbol' => $currency['symbol'],
-                            'label' => sprintf(
-                                '%s — %s (%s)',
-                                $currency['code'],
-                                $currency['name'],
-                                $currency['symbol']
-                            ),
-                        ]
-                    )
-                    ->values()
-                    ->all(),
-            ],
+            'options' => $this->preferenceOptions(),
         ]);
     }
 
     /**
      * Update the user's profile information.
      */
-    public function update(ProfileUpdateRequest $request): RedirectResponse
+    public function update(ProfileUpdateRequest $request, UpdateUserProfileService $profiles): RedirectResponse
     {
-        /** @var User $user */
-        $user = $request->user();
-        $validated = $request->validated();
-
-        $user->fill(Arr::only($validated, [
-            'name',
-            'surname',
-            'email',
-            'format_locale',
-            'number_thousands_separator',
-            'number_decimal_separator',
-            'date_format',
-        ]));
-
-        if ($user->isDirty('email')) {
-            $user->email_verified_at = null;
-        }
-
-        $user->save();
-
-        if ($request->boolean('avatar_remove')) {
-            $user->removeAvatar();
-        } elseif ($request->hasFile('avatar_image')) {
-            $user->replaceAvatar($request->file('avatar_image'));
-        }
+        $profiles->update(
+            $request->user(),
+            $request->validated(),
+            $request->file('avatar_image'),
+            $request->boolean('avatar_remove'),
+        );
 
         return to_route('profile.edit');
     }
@@ -478,18 +385,9 @@ class ProfileController extends Controller
     /**
      * Delete the user's profile.
      */
-    public function destroy(ProfileDeleteRequest $request): RedirectResponse
+    public function destroy(ProfileDeleteRequest $request, DeleteUserAccountService $accounts): RedirectResponse
     {
-        $user = $request->user();
-
-        DB::transaction(function () use ($user): void {
-            Role::query()->where('name', 'admin')->where('guard_name', 'web')->lockForUpdate()->first();
-            $user = User::query()->lockForUpdate()->findOrFail($user->id);
-            if ($user->hasRole('admin') && User::role('admin')->count() <= 1) {
-                throw ValidationException::withMessages(['password' => __('admin_invitation.last_admin')]);
-            }
-            $user->delete();
-        }, 3);
+        $accounts->delete($request->user());
 
         Auth::logout();
 
@@ -497,6 +395,96 @@ class ProfileController extends Controller
         $request->session()->regenerateToken();
 
         return redirect('/');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function formatPreferences(User $user): array
+    {
+        $canUpdateBaseCurrency = $user->canChangeBaseCurrency();
+
+        return [
+            'locale' => $user->locale,
+            'format_locale' => $user->format_locale,
+            'number_thousands_separator' => $user->number_thousands_separator ?: '.',
+            'number_decimal_separator' => $user->number_decimal_separator ?: ',',
+            'date_format' => $user->date_format ?: 'D MMM YYYY',
+            'base_currency_code' => $user->base_currency_code,
+            'can_update_base_currency' => $canUpdateBaseCurrency,
+            'base_currency_lock_message' => $canUpdateBaseCurrency
+                ? null
+                : __('settings.profile.currency_locked_after_transactions'),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function preferenceOptions(): array
+    {
+        return [
+            'locales' => collect(config('locales.supported', []))
+                ->map(
+                    fn (array $locale): array => [
+                        'code' => $locale['code'],
+                        'label' => $locale['label'],
+                    ]
+                )
+                ->values()
+                ->all(),
+            'format_locales' => collect(config('currencies.format_locales', []))
+                ->map(
+                    fn (string $label, string $code): array => [
+                        'code' => $code,
+                        'label' => $label,
+                    ]
+                )
+                ->values()
+                ->all(),
+            'number_thousands_separators' => collect(config('currencies.format_preferences.thousands_separators', []))
+                ->map(
+                    fn (string $value, string $key): array => [
+                        'key' => $key,
+                        'value' => $value,
+                    ]
+                )
+                ->values()
+                ->all(),
+            'number_decimal_separators' => collect(config('currencies.format_preferences.decimal_separators', []))
+                ->map(
+                    fn (string $value, string $key): array => [
+                        'key' => $key,
+                        'value' => $value,
+                    ]
+                )
+                ->values()
+                ->all(),
+            'date_formats' => collect(config('currencies.format_preferences.date_formats', []))
+                ->map(
+                    fn (string $value): array => [
+                        'value' => $value,
+                    ]
+                )
+                ->values()
+                ->all(),
+            'base_currencies' => collect(app(CurrencySupport::class)->options())
+                ->map(
+                    fn (array $currency): array => [
+                        'code' => $currency['code'],
+                        'name' => $currency['name'],
+                        'symbol' => $currency['symbol'],
+                        'label' => sprintf(
+                            '%s — %s (%s)',
+                            $currency['code'],
+                            $currency['name'],
+                            $currency['symbol']
+                        ),
+                    ]
+                )
+                ->values()
+                ->all(),
+        ];
     }
 
     /**

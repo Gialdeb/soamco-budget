@@ -2,21 +2,18 @@
 
 namespace App\Providers;
 
+use App\Actions\Fortify\AuthenticateUser;
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\EnsureLoginRecaptchaIsValid;
 use App\Actions\Fortify\ResetUserPassword;
-use App\Enums\UserStatusEnum;
 use App\Http\Responses\LoginResponse;
 use App\Http\Responses\RegisterResponse;
-use App\Models\User;
 use App\Services\Security\RecaptchaV3Verifier;
-use Hash;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Laravel\Fortify\Actions\AttemptToAuthenticate;
 use Laravel\Fortify\Actions\CanonicalizeUsername;
@@ -94,25 +91,7 @@ class FortifyServiceProvider extends ServiceProvider
 
         Fortify::confirmPasswordView(fn () => Inertia::render('auth/ConfirmPassword'));
 
-        Fortify::authenticateUsing(function ($request) {
-            $user = User::query()->where('email', $request->email)->first();
-
-            if (! $user) {
-                return null;
-            }
-
-            if ($user->status === UserStatusEnum::BANNED->value) {
-                throw ValidationException::withMessages([
-                    Fortify::username() => __('auth.banned'),
-                ]);
-            }
-
-            if (! Hash::check($request->password, $user->password)) {
-                return null;
-            }
-
-            return $user;
-        });
+        Fortify::authenticateUsing(fn (Request $request) => app(AuthenticateUser::class)($request));
     }
 
     private function configureAuthenticationPipeline(): void
