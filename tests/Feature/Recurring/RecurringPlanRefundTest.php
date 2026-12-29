@@ -7,6 +7,7 @@ use App\Models\RecurringPlanRefundPayment;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\UserYear;
+use App\Services\Accounts\DeleteUserAccountService;
 use App\Services\Recurring\AllocateOccurrencePaymentService;
 use App\Services\Recurring\DeleteRecurringEntryService;
 use App\Services\Recurring\RecurringEntryManagementService;
@@ -284,4 +285,26 @@ test('an allocation cannot be moved onto a payment covered by a plan refund', fu
 
     expect(fn () => $allocation->fresh()->update(['transaction_id' => $other->id]))->toThrow(ValidationException::class)
         ->and($allocation->fresh()->only(['transaction_id', 'amount_cents']))->toBe(['transaction_id' => $transaction->id, 'amount_cents' => 3000]);
+});
+
+test('deleting the account erases refunded plans, compound entries and payment events', function () {
+    app(RecurringPlanRefundService::class)->refund($this->actor, $this->entry->uuid, $this->refundData);
+    DB::table('recurring_payment_events')->insert(['request_id' => (string) Str::uuid(), 'occurrence_id' => $this->occurrence->id, 'transaction_id' => $this->payment->id, 'actor_id' => $this->actor->id, 'reason' => 'test', 'action' => 'test', 'details' => '{}']);
+    $compound = CompoundRecurringEntry::query()->create(['user_id' => $this->actor->id, 'account_id' => $this->account->id, 'category_id' => $this->entry->category_id, 'name' => 'Bundle', 'currency' => 'EUR', 'direction' => 'expense']);
+    DB::table('compound_recurring_components')->insert(['uuid' => (string) Str::uuid(), 'compound_recurring_entry_id' => $compound->id, 'recurring_entry_id' => $this->entry->id, 'name' => 'Part', 'created_at' => now(), 'updated_at' => now()]);
+
+    app(DeleteUserAccountService::class)->delete($this->actor);
+
+    foreach (['recurring_plan_refunds', 'recurring_plan_refund_payments', 'recurring_payment_events', 'compound_recurring_entries', 'compound_recurring_components', 'transactions'] as $table) {
+        expect(DB::table($table)->count())->toBe(0, $table);
+    }
+});
+
+test('a payment recorded by someone else stays with the plan when they delete their account', function () {
+    $helper = User::factory()->create();
+    DB::table('recurring_payment_events')->insert(['request_id' => (string) Str::uuid(), 'occurrence_id' => $this->occurrence->id, 'transaction_id' => $this->payment->id, 'actor_id' => $helper->id, 'reason' => 'test', 'action' => 'test', 'details' => '{}']);
+
+    app(DeleteUserAccountService::class)->delete($helper);
+
+    expect(DB::table('recurring_payment_events')->value('actor_id'))->toBe($this->actor->id);
 });

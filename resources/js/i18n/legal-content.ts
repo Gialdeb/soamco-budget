@@ -18,6 +18,7 @@ type LegalPageContent = {
 type LegalContentLocale = {
     terms: LegalPageContent;
     privacy: LegalPageContent;
+    accountDeletion: LegalPageContent;
 };
 
 export const legalContent: Record<LegalLocale, LegalContentLocale> = {
@@ -74,6 +75,37 @@ export const legalContent: Record<LegalLocale, LegalContentLocale> = {
             sourceNote:
                 'Questa pagina è ispirata nella struttura ai termini di servizio di un moderno software SaaS, ma il contenuto è stato riscritto e adattato per Soamco Budget.',
         },
+        accountDeletion: {
+            pageTitle: 'Eliminare l’account',
+            eyebrow: 'Account e dati',
+            title: 'Eliminare l’account Soamco',
+            description:
+                'Come eliminare il tuo account Soamco e cosa succede ai tuoi dati.',
+            intro: 'L’eliminazione è definitiva e vale sia per l’app sia per il sito, che usano lo stesso account. Se ti servono i dati, esportali prima.',
+            sections: [
+                {
+                    title: 'Dall’app',
+                    body: 'Tocca il tuo avatar in alto, apri il profilo, scegli di eliminare l’account e conferma.',
+                },
+                {
+                    title: 'Dal sito',
+                    body: 'Accedi, apri Impostazioni e poi Profilo, scegli di eliminare l’account e conferma con la password.',
+                },
+                {
+                    title: 'Se non riesci ad accedere',
+                    body: 'Scrivi a support@soamco.com dall’indirizzo email del tuo account chiedendone l’eliminazione. Potremmo chiederti di confermare che sei tu.',
+                },
+                {
+                    title: 'Cosa viene cancellato',
+                    body: 'Account, profilo e foto, conti, movimenti, ricorrenze, budget, categorie, file importati e dispositivi registrati per le notifiche. Ciò che hai condiviso dal tuo account non sarà più visibile alle altre persone.',
+                },
+                {
+                    title: 'Cosa può restare',
+                    body: 'Richieste di assistenza e registrazioni dei pagamenti, scollegate dall’account, e le copie di sicurezza fino alla loro normale scadenza.',
+                },
+            ],
+            sourceNote: '',
+        },
         privacy: {
             pageTitle: 'Informativa sulla privacy',
             eyebrow: 'Policy privacy',
@@ -119,7 +151,19 @@ export const legalContent: Record<LegalLocale, LegalContentLocale> = {
                     body: 'Il servizio non è destinato a minori che non possano validamente accettare questi termini in base alla legge applicabile. Se veniamo a conoscenza di dati raccolti in modo non consentito, adotteremo misure ragionevoli per rimuoverli.',
                 },
                 {
-                    title: '10. Modifiche a questa informativa',
+                    title: '10. App mobile',
+                    body: 'L’app Soamco per iOS e Android usa lo stesso account del sito e tratta gli stessi dati: profilo, dati finanziari, file che scegli di importare e dati tecnici della sessione, come dispositivo e indirizzo IP. L’app accede a fotocamera e foto solo quando scegli un’immagine del profilo. Non contiene pubblicità né strumenti di analisi o di tracciamento.',
+                },
+                {
+                    title: '11. Notifiche push',
+                    body: 'Se consenti le notifiche, registriamo un identificativo del dispositivo (token) insieme a piattaforma, lingua e fuso orario. Le notifiche vengono recapitate tramite Firebase Cloud Messaging di Google e, su iOS, Apple Push Notification service. Puoi disattivarle dall’app o dalle impostazioni del dispositivo.',
+                },
+                {
+                    title: '12. Eliminazione dell’account',
+                    body: 'Puoi eliminare l’account dall’app o dal sito in qualsiasi momento. Vengono cancellati l’account e i dati collegati, compresi la foto del profilo e i file importati; ciò che hai condiviso dal tuo account non sarà più visibile alle altre persone. Richieste di assistenza e registrazioni dei pagamenti possono restare, scollegate dall’account, e le copie di sicurezza restano fino alla loro normale scadenza. Le istruzioni sono alla pagina /account/delete.',
+                },
+                {
+                    title: '13. Modifiche a questa informativa',
                     body: 'Possiamo aggiornare questa informativa per riflettere cambiamenti normativi, tecnici o di prodotto. La versione aggiornata sarà pubblicata sul sito con la data di efficacia più recente.',
                 },
             ],
@@ -180,6 +224,37 @@ export const legalContent: Record<LegalLocale, LegalContentLocale> = {
             sourceNote:
                 'This page takes structural inspiration from a modern SaaS terms document, but the content has been rewritten and adapted for Soamco Budget.',
         },
+        accountDeletion: {
+            pageTitle: 'Delete your account',
+            eyebrow: 'Account and data',
+            title: 'Delete your Soamco account',
+            description:
+                'How to delete your Soamco account and what happens to your data.',
+            intro: 'Deletion is permanent and covers both the app and the website, which use the same account. Export anything you need first.',
+            sections: [
+                {
+                    title: 'In the app',
+                    body: 'Tap your avatar at the top, open your profile, choose to delete the account and confirm.',
+                },
+                {
+                    title: 'On the website',
+                    body: 'Sign in, open Settings and then Profile, choose to delete the account and confirm with your password.',
+                },
+                {
+                    title: 'If you cannot sign in',
+                    body: 'Write to support@soamco.com from your account email address and ask for deletion. We may ask you to confirm that it is you.',
+                },
+                {
+                    title: 'What is erased',
+                    body: 'Account, profile and picture, accounts, transactions, recurring entries, budgets, categories, imported files and devices registered for notifications. What you shared from your account stops being visible to other people.',
+                },
+                {
+                    title: 'What may be kept',
+                    body: 'Support requests and payment records, unlinked from the account, and backup copies until they expire.',
+                },
+            ],
+            sourceNote: '',
+        },
         privacy: {
             pageTitle: 'Privacy policy',
             eyebrow: 'Privacy policy',
@@ -225,7 +300,19 @@ export const legalContent: Record<LegalLocale, LegalContentLocale> = {
                     body: 'The service is not intended for minors who cannot validly accept these terms under applicable law. If we learn that data was collected in a way that is not allowed, we will take reasonable steps to remove it.',
                 },
                 {
-                    title: '10. Changes to this notice',
+                    title: '10. Mobile app',
+                    body: 'The Soamco app for iOS and Android uses the same account as the website and processes the same data: profile, financial data, files you choose to import and technical session data such as device and IP address. The app accesses the camera and photos only when you choose a profile picture. It contains no advertising, analytics or tracking tools.',
+                },
+                {
+                    title: '11. Push notifications',
+                    body: 'If you allow notifications, we store a device identifier (token) together with platform, language and time zone. Notifications are delivered through Google Firebase Cloud Messaging and, on iOS, the Apple Push Notification service. You can turn them off in the app or in your device settings.',
+                },
+                {
+                    title: '12. Account deletion',
+                    body: 'You can delete your account from the app or the website at any time. The account and its data are erased, including your profile picture and imported files; what you shared from your account stops being visible to other people. Support requests and payment records may be kept, unlinked from the account, and backup copies remain until they expire. Instructions are at /account/delete.',
+                },
+                {
+                    title: '13. Changes to this notice',
                     body: 'We may update this notice to reflect legal, technical or product changes. The updated version will be published on the site with the latest effective date.',
                 },
             ],

@@ -71,6 +71,10 @@ return [
             'title' => 'Terms of service',
             'description' => 'Public Soamco Budget terms of service with usage conditions and main service rules.',
         ],
+        'account-deletion' => [
+            'title' => 'Delete your Soamco account',
+            'description' => 'How to delete your Soamco account and what happens to your data.',
+        ],
         'privacy' => [
             'title' => 'Privacy policy',
             'description' => 'Public Soamco Budget privacy policy with details about data handling, processing and contacts.',
