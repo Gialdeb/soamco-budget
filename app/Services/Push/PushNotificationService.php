@@ -36,7 +36,7 @@ class PushNotificationService
                     return false;
                 }
 
-                $broadcastTokens = $this->deviceTokenService->activeBroadcastTokensForUser($user);
+                $broadcastTokens = $this->deviceTokenService->deliverableTokensForUser($user);
 
                 $user->setRelation('deviceTokens', $broadcastTokens);
 
@@ -147,7 +147,7 @@ class PushNotificationService
         }
 
         $tokens = $this->deviceTokenService
-            ->activeBroadcastTokensForUser($user)
+            ->deliverableTokensForUser($user)
             ->pluck('token')
             ->values();
 
@@ -280,8 +280,11 @@ class PushNotificationService
                 ) ? 'true' : 'false',
                 'broadcast_uuid' => $broadcast->uuid,
                 'url' => $broadcast->url,
+                'destination' => $this->destination($broadcast->url),
             ], fn (?string $value): bool => is_string($value) && $value !== ''))
-            ->withWebPushConfig($webPushConfig);
+            ->withWebPushConfig($webPushConfig)
+            ->withAndroidConfig($this->androidConfig($broadcast->title, $broadcast->body))
+            ->withApnsConfig($this->apnsConfig($broadcast->title, $broadcast->body));
     }
 
     /**
@@ -299,6 +302,7 @@ class PushNotificationService
                 'push-notifications.webpush.notification.require_interaction',
             ) ? 'true' : 'false',
             'url' => $absoluteUrl,
+            'destination' => $this->destination($absoluteUrl),
             ...collect($data)
                 ->map(function (mixed $value): string {
                     if (is_scalar($value) || $value === null) {
@@ -320,7 +324,52 @@ class PushNotificationService
 
         return CloudMessage::new()
             ->withData($pushData)
-            ->withWebPushConfig($webPushConfig);
+            ->withWebPushConfig($webPushConfig)
+            ->withAndroidConfig($this->androidConfig($title, $body))
+            ->withApnsConfig($this->apnsConfig($title, $body));
+    }
+
+    /**
+     * The system banner of the Android app; the channel is the one it creates.
+     *
+     * @return array<string, mixed>
+     */
+    protected function androidConfig(string $title, string $body): array
+    {
+        return [
+            'priority' => 'high',
+            'notification' => ['title' => $title, 'body' => $body, 'channel_id' => 'soamco_push'],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function apnsConfig(string $title, string $body): array
+    {
+        return [
+            'payload' => ['aps' => ['alert' => ['title' => $title, 'body' => $body], 'sound' => 'default']],
+        ];
+    }
+
+    /**
+     * The path of an own link, which the mobile app turns into a screen.
+     */
+    protected function destination(?string $url): ?string
+    {
+        if ($url === null || $url === '') {
+            return null;
+        }
+
+        $host = parse_url($url, PHP_URL_HOST);
+
+        if (is_string($host) && $host !== parse_url(URL::to('/'), PHP_URL_HOST)) {
+            return null;
+        }
+
+        $path = parse_url($url, PHP_URL_PATH);
+
+        return is_string($path) ? $path : null;
     }
 
     protected function messaging(): Messaging

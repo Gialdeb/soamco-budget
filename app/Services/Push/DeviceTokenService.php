@@ -341,6 +341,18 @@ class DeviceTokenService
         return $this->activeBroadcastTokensForUser($user, $platform)->count();
     }
 
+    /**
+     * Every device a push can reach: browsers and the mobile app.
+     *
+     * @return Collection<int, DeviceToken>
+     */
+    public function deliverableTokensForUser(User $user): Collection
+    {
+        return collect(['web', 'android', 'ios'])
+            ->flatMap(fn (string $platform): Collection => $this->activeBroadcastTokensForUser($user, $platform))
+            ->values();
+    }
+
     public function pruneDuplicateActiveTokensForUser(
         User $user,
         string $platform = 'web',

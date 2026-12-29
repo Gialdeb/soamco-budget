@@ -252,7 +252,7 @@ class AdminPushBroadcastPageService
      */
     protected function mapActivePushUser(User $user): array
     {
-        $deviceCount = $this->deviceTokenService->activeBroadcastTokensForUser($user)->count();
+        $deviceCount = $this->deviceTokenService->deliverableTokensForUser($user)->count();
         $status = $user->pushNotificationsEnabled() ? 'eligible' : 'disabled_in_preferences';
 
         return [

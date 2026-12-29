@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\EmailVerificationController;
 use App\Http\Controllers\Api\V1\FeatureController;
 use App\Http\Controllers\Api\V1\PasswordCodeController;
 use App\Http\Controllers\Api\V1\ProfileController;
+use App\Http\Controllers\Api\V1\PushTokenController;
 use App\Http\Controllers\Api\V1\SessionController;
 use App\Http\Controllers\Api\V1\Shared\AccountController;
 use App\Http\Controllers\Api\V1\Shared\AccountInvitationOnboardingController;
@@ -86,6 +87,10 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::post('auth/email/verification-code', [EmailVerificationController::class, 'store'])->middleware('throttle:6,1,api-email-code')->name('email.code');
         Route::post('auth/email/verify', [EmailVerificationController::class, 'update'])->middleware('throttle:6,1,api-email-verify')->name('email.verify');
         Route::get('features', FeatureController::class)->name('features');
+        Route::middleware('feature.push-notifications')->group(function (): void {
+            Route::post('push-tokens', [PushTokenController::class, 'store'])->name('push-tokens.store');
+            Route::delete('push-tokens', [PushTokenController::class, 'remove'])->name('push-tokens.destroy');
+        });
         Route::get('profile', [ProfileController::class, 'show'])->name('profile.show');
         Route::put('profile', [ProfileController::class, 'update'])->name('profile.update');
         Route::delete('profile', [ProfileController::class, 'destroy'])->middleware('throttle:6,1,api-delete-account')->name('profile.destroy');
