@@ -14,6 +14,7 @@ use App\Observers\CounterpartySharedSourceObserver;
 use App\Policies\AccountInvitationPolicy;
 use App\Policies\AccountMembershipPolicy;
 use App\Policies\AccountPolicy;
+use App\Services\Automation\AutomationPipelineRunner;
 use App\Services\Counterparties\CounterpartyAuthority;
 use App\Services\Counterparties\CounterpartyBankMutation;
 use App\Services\Counterparties\SharedCounterpartyShadowService;
@@ -45,6 +46,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(CounterpartyBankMutation::class);
         $this->app->scoped(CounterpartyAuthority::class);
         $this->app->scoped(RecurringOccurrenceReadService::class);
+        // Bound so the queued health check receives it despite the optional handle() parameter.
+        $this->app->bind(AutomationPipelineRunner::class);
         $this->app->bind(Gateway::class, AuthenticatedSsrGateway::class);
         Sentinel::extend('horizon', fn ($app) => new HorizonDriver(fn () => $app));
     }

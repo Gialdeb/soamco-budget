@@ -5,6 +5,9 @@ use App\Notifications\AutomationFailedNotification;
 use App\Notifications\CreditCardAutopayCompletedNotification;
 use App\Notifications\ImportCompletedNotification;
 use App\Notifications\MonthlyReportReadyNotification;
+use Database\Seeders\CommunicationCategorySeeder;
+use Database\Seeders\CommunicationTemplateSeeder;
+use Database\Seeders\NotificationTopicSeeder;
 use Illuminate\Mail\Markdown;
 use Illuminate\Support\Facades\App;
 
@@ -139,4 +142,18 @@ it('localizes credit card autopay completed notification content in italian and 
         ->and($databaseEn['message'])->toContain('Conto Fineco')
         ->and($htmlEn)->toContain('Carta Oro')
         ->and($htmlEn)->toContain('Conto Fineco');
+});
+
+it('renders database templates when the automation payload contains nested context', function () {
+    $this->seed([NotificationTopicSeeder::class, CommunicationCategorySeeder::class, CommunicationTemplateSeeder::class]);
+    $user = User::factory()->create(['locale' => 'it']);
+
+    $notification = new AutomationFailedNotification([
+        'pipeline' => 'full_backup',
+        'message' => 'Backup failed',
+        'context' => ['run_uuid' => 'run-123'],
+    ]);
+
+    expect($notification->toMail($user)->subject)->toBe(__('notifications.topics.automation_failed.subject', [], 'it'))
+        ->and($notification->toDatabase($user)['payload']['context'])->toBe(['run_uuid' => 'run-123']);
 });

@@ -165,6 +165,18 @@ compose() { docker compose --parallel 1 "${env_args[@]}" "${compose_files[@]}" "
 maintenance=false
 proxy_maintenance=false
 scratch="$(mktemp -d)"
+# Best effort through the server-owned script: it holds the credentials and
+# must never fail, stall or keep the deployment lock open.
+notify() {
+    local script="${SOAMCO_NOTIFY_SCRIPT:-/opt/monitoring/telegram_notify.sh}"
+    local limit=()
+    [[ -x "$script" ]] || return 0
+    if command -v timeout >/dev/null; then limit=(timeout 20); fi
+    ${limit[@]+"${limit[@]}"} "$script" "$1"$'\n'"📅 $(date '+%Y-%m-%d %H:%M:%S')"$'\n'"🔀 Commit: $commit_summary" </dev/null 9>&- \
+        || echo 'Deployment notification could not be sent.' >&2
+}
+commit_summary="$(git_checkout log -1 --format='%h %s')"
+commit_summary="$(printf '%s' "$commit_summary" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')"
 restore_proxy() {
     compose exec -T proxy caddy reload --config /config/soamco-deploy-normal.json
     proxy_maintenance=false
@@ -184,6 +196,8 @@ cleanup() {
     fi
     rm -rf "$scratch"
     if (( status != 0 )); then
+        if $proxy_maintenance; then site_state='⛔ App ancora in manutenzione.'; else site_state='🟢 App online.'; fi
+        notify "❌ <b>Deploy fallito — Soamco Prod</b>"$'\n'"$site_state"
         echo 'Deploy failed. Healthy services may be reopened; otherwise the Soamco maintenance route is preserved. Inspect service health. Previous images and all volumes were preserved.' >&2
     fi
     exit "$status"
@@ -248,6 +262,7 @@ fi
 compose run -T --rm --no-deps --entrypoint php app docker/caddy/maintenance-config.php < "$scratch/normal.json" > "$scratch/maintenance.json"
 compose cp "$scratch/normal.json" proxy:/config/soamco-deploy-normal.json
 compose cp "$scratch/maintenance.json" proxy:/config/soamco-deploy-maintenance.json
+notify "🔧 <b>Deploy in corso — Soamco Prod</b>"$'\n'"⏳ Manutenzione attiva, app temporaneamente offline."
 # Reload is atomic: no proxy restart and no app/web downtime has started yet.
 compose exec -T proxy caddy reload --config /config/soamco-deploy-maintenance.json
 proxy_maintenance=true
@@ -265,5 +280,6 @@ compose exec -T app php artisan up
 maintenance=false
 restore_proxy
 compose stop maintenance
+notify "✅ <b>Deploy completato — Soamco Prod</b>"$'\n'"🟢 App online."
 compose ps
 printf 'Deployed PHP=%s WEB=%s\n' "$SOAMCO_PHP_IMAGE" "$SOAMCO_WEB_IMAGE"

@@ -26,7 +26,7 @@ class CommunicationTemplateRenderer
             return null;
         }
 
-        return __($value, $payload);
+        return __($value, array_filter($payload, fn (mixed $replacement): bool => ! is_array($replacement)));
     }
 
     protected function interpolateRaw(?string $value, array $payload = []): ?string
