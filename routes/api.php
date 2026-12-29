@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BroadcastAuthController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\EmailVerificationController;
 use App\Http\Controllers\Api\V1\FeatureController;
@@ -101,6 +102,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::delete('sessions', [SessionController::class, 'destroyOthers'])->name('sessions.destroy-others');
         Route::delete('sessions/web/{sessionId}', [SessionController::class, 'destroyWeb'])->name('sessions.web.destroy');
         Route::delete('sessions/app/{tokenId}', [SessionController::class, 'destroyApp'])->whereNumber('tokenId')->name('sessions.app.destroy');
+        Route::post('broadcasting/auth', BroadcastAuthController::class)->name('broadcasting.auth');
 
         // Preferences and invitations, open to unverified accounts like the profile.
         Route::middleware(AnswerWebActionsAsApi::class)->group(function (): void {

@@ -57,3 +57,18 @@ it('saves and serves the profile picture', function () {
         ->assertJsonPath('avatar_url', null);
     $this->get($url)->assertNotFound();
 });
+
+it('serves references movements, brands and channel authorization to the app', function () {
+    $this->getJson(route('api.v1.tracked-items.movements.options'))->assertSuccessful()->assertJsonStructure(['items']);
+    $this->getJson(route('api.v1.tracked-items.movements.history'))->assertSuccessful();
+    $this->getJson(route('api.v1.brands.index'))->assertSuccessful()->assertJsonStructure(['data']);
+
+    config(['broadcasting.default' => 'reverb', 'broadcasting.connections.reverb.key' => 'key', 'broadcasting.connections.reverb.secret' => 'secret', 'broadcasting.connections.reverb.app_id' => 'app']);
+    require base_path('routes/channels.php');
+
+    $this->postJson(route('api.v1.broadcasting.auth'), ['socket_id' => '1.1', 'channel_name' => "private-users.{$this->user->uuid}.notifications"])
+        ->assertSuccessful()
+        ->assertJsonStructure(['auth']);
+    $this->postJson(route('api.v1.broadcasting.auth'), ['socket_id' => '1.1', 'channel_name' => 'private-users.someone-else.notifications'])
+        ->assertForbidden();
+});
