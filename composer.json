@@ -26,6 +26,7 @@
         "laravel/framework": "^13.0",
         "laravel/horizon": "^5.45",
         "laravel/reverb": "^1.6",
+        "laravel/sanctum": "^4.0",
         "laravel/tinker": "^3.0",
         "laravel/wayfinder": "^0.1.14",
         "league/csv": "^9.28",
@@ -70,7 +71,7 @@
         "dev": [
             "Composer\\Config::disableProcessTimeout",
             "@php artisan wayfinder:generate --with-form --no-interaction",
-            "npx concurrently -c \"#c4b5fd,#fb7185,#fdba74,#86efac\" \"php artisan pail --timeout=0\" \"npm run build -- --watch\" \"php artisan schedule:work\" --names=logs,assets,scheduler --kill-others-on-fail"
+            "npx concurrently -c \"#c4b5fd,#fb7185,#fdba74,#86efac,#93c5fd,#f9a8d4\" \"php artisan pail --timeout=0\" \"npm run build -- --watch\" \"php artisan schedule:work\" \"php artisan horizon\" \"php artisan reverb:start\" --names=logs,assets,scheduler,horizon,reverb --kill-others-on-fail"
         ],
         "dev:serve": [
             "@dev"

@@ -16,6 +16,13 @@ class EnsureUserIsNotBanned
         $user = $request->user();
 
         if ($user && $user->status === UserStatusEnum::BANNED->value) {
+            // The app treats 401 as "session over".
+            if ($request->is('api/*')) {
+                $user->tokens()->delete();
+
+                abort(401, __('auth.banned'));
+            }
+
             Auth::logout();
 
             $request->session()->invalidate();

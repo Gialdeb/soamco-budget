@@ -53,6 +53,17 @@ return [
             'expire' => 'This link will expire in :count minutes.',
             'details' => [],
         ],
+        'auth_email_code' => [
+            'verify_email' => [
+                'subject' => 'Your verification code',
+                'message' => 'Enter this code in the app to verify your email address: :code',
+            ],
+            'reset_password' => [
+                'subject' => 'Your password reset code',
+                'message' => 'Enter this code in the app to choose a new password: :code',
+            ],
+            'expire' => 'This code expires in :count minutes.',
+        ],
         'import_completed' => [
             'topic' => 'Import completed',
             'subject' => 'Import completed',

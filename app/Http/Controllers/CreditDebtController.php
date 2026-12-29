@@ -76,7 +76,8 @@ class CreditDebtController extends Controller
         $payload = $items
             ->concat($this->filterDerivedPositions($derived, $request))->values()->all();
 
-        if ($request->expectsJson()) {
+        // The mobile API asks for the whole page, options and totals included.
+        if ($request->expectsJson() && ! $request->inertia()) {
             return response()->json(['data' => $payload]);
         }
 

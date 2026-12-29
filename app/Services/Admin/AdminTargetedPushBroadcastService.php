@@ -155,7 +155,7 @@ class AdminTargetedPushBroadcastService
                     return false;
                 }
 
-                $broadcastTokens = $this->deviceTokenService->activeBroadcastTokensForUser($user);
+                $broadcastTokens = $this->deviceTokenService->deliverableTokensForUser($user);
 
                 if ($broadcastTokens->isEmpty()) {
                     return false;

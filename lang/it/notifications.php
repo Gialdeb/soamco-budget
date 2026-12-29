@@ -53,6 +53,17 @@ return [
             'expire' => 'Questo link scadrà tra :count minuti.',
             'details' => [],
         ],
+        'auth_email_code' => [
+            'verify_email' => [
+                'subject' => 'Il tuo codice di verifica',
+                'message' => "Inserisci questo codice nell'app per verificare il tuo indirizzo email: :code",
+            ],
+            'reset_password' => [
+                'subject' => 'Il tuo codice per la nuova password',
+                'message' => "Inserisci questo codice nell'app per scegliere una nuova password: :code",
+            ],
+            'expire' => 'Questo codice scade tra :count minuti.',
+        ],
         'import_completed' => [
             'topic' => 'Import completato',
             'subject' => 'Import completato',

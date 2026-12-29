@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Lab404\Impersonate\Models\Impersonate;
 use Laravel\Fortify\TwoFactorAuthenticatable;
+use Laravel\Sanctum\HasApiTokens;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
 use Spatie\Permission\Traits\HasRoles;
@@ -34,9 +35,14 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable implements HasLocalePreference, MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, HasPublicUuid, HasRoles, Impersonate, LogsActivity, LogsDomainActivity, Notifiable, TwoFactorAuthenticatable;
+    use HasApiTokens, HasFactory, HasPublicUuid, HasRoles, Impersonate, LogsActivity, LogsDomainActivity, Notifiable, TwoFactorAuthenticatable;
 
     public bool $suppressWelcomeAfterVerification = false;
+
+    protected static function booted(): void
+    {
+        static::deleted(fn (User $user) => $user->tokens()->delete());
+    }
 
     /**
      * Get the attributes that should be cast.

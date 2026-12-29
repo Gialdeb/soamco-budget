@@ -30,17 +30,30 @@ export default defineConfig(({ command, mode }) => {
                   },
               }
             : undefined,
-        build: isBuildWatch
-            ? {
-                  watch: {
+        build: {
+            rollupOptions: {
+                onwarn(warning, defaultHandler) {
+                    // Misplaced PURE comments in third-party code (reka-ui's @vueuse/core); not fixable here.
+                    if (
+                        warning.code === 'INVALID_ANNOTATION' &&
+                        warning.id?.includes('node_modules')
+                    ) {
+                        return;
+                    }
+
+                    defaultHandler(warning);
+                },
+            },
+            watch: isBuildWatch
+                ? {
                       exclude: [
                           'resources/js/actions/**',
                           'resources/js/routes/**',
                           'resources/js/wayfinder/**',
                       ],
-                  },
-              }
-            : undefined,
+                  }
+                : undefined,
+        },
         plugins: [
             laravel({
                 input: ['resources/js/app.ts'],

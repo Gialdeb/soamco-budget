@@ -27,6 +27,7 @@ class ResetUserPassword implements ResetsUserPasswords
         DB::transaction(function () use ($user, $input): void {
             $user->forceFill(['password' => $input['password'], 'remember_token' => Str::random(60)])->save();
             DB::table('sessions')->where('user_id', $user->id)->delete();
+            $user->tokens()->delete();
         });
     }
 }
