@@ -40,6 +40,9 @@ use Inertia\Response;
 
 class TransactionsController extends Controller
 {
+    /** The mobile API leaves out what only the web page draws. */
+    protected bool $compactSheet = false;
+
     public function __construct(
         protected ManagementContextResolver $managementContextResolver,
         protected TransactionNavigationService $transactionNavigationService,
@@ -102,9 +105,12 @@ class TransactionsController extends Controller
             ], absolute: false));
         }
 
-        $this->managementContextResolver->persist($user, $year, $month);
+        // The app reads the months around the one on screen: that is not moving to them.
+        if (! ($this->compactSheet && $request->boolean('prefetch'))) {
+            $this->managementContextResolver->persist($user, $year, $month);
+        }
 
-        $data = $this->monthlyTransactionSheetService->build($user, $year, $month);
+        $data = $this->monthlyTransactionSheetService->build($user, $year, $month, $this->compactSheet);
 
         if ($request->expectsJson()) {
             return response()->json($data);
