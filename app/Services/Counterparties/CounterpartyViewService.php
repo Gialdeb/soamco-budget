@@ -106,7 +106,7 @@ class CounterpartyViewService
         $visibleRows = collect($history['activity']->items());
         $visiblePaymentIds = $visibleRows->where('kind', 'payment')->pluck('uuid');
         $visibleCompensationIds = $visibleRows->where('kind', 'compensation')->pluck('uuid');
-        $choices = collect($obligations)->map(fn (array $row): array => Arr::only($row, ['uuid', 'title', 'domain', 'direction', 'economic_date', 'remaining_minor']))->all();
+        $choices = collect($obligations)->map(fn (array $row): array => Arr::only($row, ['uuid', 'title', 'domain', 'direction', 'economic_date', 'original_minor', 'remaining_minor']))->all();
 
         return [...$history, 'paymentCount' => count($payments), 'relation' => $this->relation($relation), 'obligations' => $paginate ? $choices : $obligations, 'payments' => $paginate ? collect($payments)->whereIn('uuid', $visiblePaymentIds)->values()->all() : $payments, 'compensations' => $paginate ? collect($compensations)->whereIn('uuid', $visibleCompensationIds)->values()->all() : $compensations,
             'operations' => CounterpartyOperation::query()->where('relation_id', $relation->id)->orderByDesc('id')->limit(20)->get(['uuid', 'kind', 'actor_id', 'created_at', 'result'])->toArray(),
