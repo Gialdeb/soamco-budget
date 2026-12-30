@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\AccountTypeCodeEnum;
 use App\Services\Billing\DashboardSupportPromptService;
 use App\Services\Dashboard\DashboardReadService;
+use App\Services\OnboardingService;
 use App\Supports\ManagementContextResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -18,6 +18,7 @@ class DashboardController extends Controller
         protected DashboardReadService $dashboardReadService,
         protected ManagementContextResolver $managementContextResolver,
         protected DashboardSupportPromptService $dashboardSupportPromptService,
+        protected OnboardingService $onboardingService,
     ) {}
 
     public function index(Request $request): Response|JsonResponse
@@ -40,25 +41,11 @@ class DashboardController extends Controller
             return response()->json($data);
         }
 
-        $hasOperationalAccounts = $user->accounts()
-            ->where('is_active', true)
-            ->where(function ($query): void {
-                $query
-                    ->whereNotNull('user_bank_id')
-                    ->orWhereNotNull('bank_id')
-                    ->orWhere('opening_balance', '!=', 0)
-                    ->orWhereHas('accountType', function ($accountTypeQuery): void {
-                        $accountTypeQuery->where('code', '!=', AccountTypeCodeEnum::CASH_ACCOUNT->value);
-                    });
-            })
-            ->exists();
-        $hasTransactions = $user->transactions()->exists();
-
         return Inertia::render('dashboard/Analysis', [
             'dashboard' => $data,
             'support_prompt' => $this->dashboardSupportPromptService->forUser($user),
             'quick_start' => [
-                'show' => ! $hasOperationalAccounts && ! $hasTransactions,
+                'show' => $this->onboardingService->needsFirstAccount($user),
             ],
         ]);
     }
