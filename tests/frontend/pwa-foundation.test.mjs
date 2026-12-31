@@ -101,14 +101,15 @@ test('manifest data keeps any and maskable icons separated', () => {
     );
 });
 
-test('pwa icon sources use the brand red background without the old pale frame', () => {
+test('pwa icon sources use the brand red background, rounded unless maskable', () => {
     assert.match(
         iconSource,
         /rect width="1024" height="1024" rx="248" fill="url\(#pwa-icon-bg\)"/,
     );
+    // The system crops the maskable icon itself, so it bleeds to the edges.
     assert.match(
         iconMaskableSource,
-        /rect width="1024" height="1024" rx="248" fill="url\(#pwa-icon-bg\)"/,
+        /rect width="1024" height="1024" fill="url\(#pwa-icon-bg\)"/,
     );
     assert.doesNotMatch(iconSource, /fill="#F6EFE9"/);
     assert.doesNotMatch(iconMaskableSource, /fill="#F6EFE9"/);
@@ -299,7 +300,9 @@ test('first worker activation does not announce an update while replacement and 
     )[1];
     let reloads = 0;
     let requestedReload = false;
+    let checks = 0;
     const state = {
+        announceIfPageOutdated: () => checks++,
         navigator: { serviceWorker: { controller: null } },
         window: { location: { reload: () => reloads++ } },
         controllerChangeHandler: null,
@@ -313,12 +316,12 @@ test('first worker activation does not announce an update while replacement and 
         scriptURL: '/service-worker.js',
     };
     state.controllerChangeHandler();
-    assert.equal(state.isUpdateReady.value, false);
+    assert.equal(checks, 0);
     state.navigator.serviceWorker.controller = {
         scriptURL: '/service-worker.js?v=2',
     };
     state.controllerChangeHandler();
-    assert.equal(state.isUpdateReady.value, true);
+    assert.equal(checks, 1);
     requestedReload = true;
     state.controllerChangeHandler();
     assert.equal(reloads, 1);
@@ -458,4 +461,67 @@ test('embedded offline recovery revalidates its existing parent instead of reloa
     assert.deepEqual(events, ['soamco:retry-session']);
     assert.equal(reloads, 0);
     assert.equal(probes, 0);
+});
+
+function composableBlock(pattern) {
+    return ts.transpile(pwaComposableSource.match(pattern)[0], {
+        target: ts.ScriptTarget.ES2022,
+    });
+}
+
+test('a new worker is announced only when the page is outdated', async () => {
+    const block = composableBlock(
+        /async function announceIfPageOutdated[\s\S]*?\n}\n/,
+    );
+
+    for (const [serverVersion, expected] of [
+        ['page', 0],
+        ['newer', 1],
+    ]) {
+        let notices = 0;
+        await runInNewContext(`${block}; announceIfPageOutdated();`, {
+            PAGE_VERSION_SELECTOR: 'page',
+            VERSION_ENDPOINT_SELECTOR: 'endpoint',
+            document: {
+                querySelector: (selector) => ({ content: selector }),
+            },
+            notifyPwaUpdateAvailable: () => notices++,
+            fetch: async () => ({
+                ok: true,
+                json: async () => ({ version: serverVersion }),
+            }),
+        });
+        assert.equal(notices, expected);
+    }
+});
+
+test('update button always ends in a reload', () => {
+    const block = composableBlock(
+        /function applyUpdate\(\): void \{[\s\S]*?\n {4}}\n/,
+    );
+
+    for (const workerState of ['installed', 'activated', 'redundant']) {
+        let reloads = 0;
+        const timers = [];
+        runInNewContext(`${block}; applyUpdate();`, {
+            RELOAD_FALLBACK_MS: 3000,
+            window: {
+                location: { reload: () => reloads++ },
+                setTimeout: (callback) => timers.push(callback),
+            },
+            waitingWorker: {
+                value: { state: workerState, postMessage() {} },
+            },
+            isApplyingUpdate: { value: false },
+            setReloadOnActivateFlag() {},
+            consumeReloadOnActivateFlag() {},
+        });
+        timers.forEach((callback) => callback());
+        assert.equal(reloads, 1, workerState);
+    }
+});
+
+test('update banner can be postponed', () => {
+    assert.match(pwaBannerSource, /@click="dismissUpdate"/);
+    assert.match(pwaBannerSource, /app\.pwa\.update\.later/);
 });

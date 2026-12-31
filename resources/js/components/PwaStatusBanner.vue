@@ -14,6 +14,7 @@ const {
     isUpdateReady,
     isApplyingUpdate,
     applyUpdate,
+    dismissUpdate,
 } = usePwa();
 </script>
 
@@ -42,6 +43,14 @@ const {
                                 ? t('app.pwa.update.applying')
                                 : t('app.pwa.update.action')
                         }}
+                    </Button>
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        :disabled="isApplyingUpdate"
+                        @click="dismissUpdate"
+                    >
+                        {{ t('app.pwa.update.later') }}
                     </Button>
                 </div>
             </AlertDescription>
