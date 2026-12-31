@@ -36,7 +36,11 @@ it('records, reads, searches, deletes and restores a transaction', function () {
     $this->getJson(route('api.v1.transactions.show', $period), $headers)
         ->assertSuccessful()
         ->assertJsonPath('transactions.0.uuid', $transaction->uuid)
-        ->assertJsonStructure(['summary_cards', 'editor' => ['accounts', 'categories', 'tracked_items']]);
+        ->assertJsonStructure(['summary_cards', 'editor' => ['accounts', 'categories', 'tracked_items']])
+        ->assertJsonMissingPath('sections')
+        ->assertJsonMissingPath('overview.categories')
+        ->assertJsonStructure(['overview' => ['groups' => [['key', 'label', 'actual_raw', 'budget_raw', 'progress_percentage', 'remaining_raw', 'excess_raw', 'count']]]])
+        ->assertJsonPath('editor.category_overview_items', []);
 
     $this->getJson(route('api.v1.transactions.index'), $headers)
         ->assertSuccessful()
@@ -59,6 +63,54 @@ it('records, reads, searches, deletes and restores a transaction', function () {
 
     app('auth')->forgetGuards();
     $this->deleteJson(route('api.v1.transactions.destroy', [...$period, 'transaction' => $transaction->uuid]), [], $stranger)->assertNotFound();
+});
+
+it('gives every account its categories and the balance of its latest movement', function () {
+    $this->travelTo(now()->setDate(2026, 6, 15));
+    $user = User::factory()->create();
+    $headers = managerHeaders($user);
+    $first = createTestAccount($user, ['name' => 'First', 'opening_balance' => 100]);
+    $second = createTestAccount($user, ['name' => 'Second', 'opening_balance' => 50]);
+    $user->years()->create(['year' => 2026]);
+    $category = expenseCategory($user);
+    $period = ['year' => 2026, 'month' => 6];
+
+    foreach ([5 => 10, 12 => 15] as $day => $amount) {
+        $this->postJson(route('api.v1.transactions.store', $period), [
+            'transaction_day' => $day, 'type_key' => 'expense', 'account_uuid' => $first->uuid,
+            'category_uuid' => $category->uuid, 'amount' => $amount,
+        ], $headers)->assertSuccessful();
+    }
+
+    $sheet = $this->getJson(route('api.v1.transactions.show', $period), $headers)->assertSuccessful();
+
+    foreach ([$first, $second] as $account) {
+        expect($sheet->json("editor.categories.{$account->uuid}"))->not->toBeEmpty()
+            ->and(collect($sheet->json("editor.categories.{$account->uuid}"))->pluck('account_uuid')->unique()->all())->toBe([$account->uuid])
+            ->and(collect($sheet->json("editor.categories.{$account->uuid}"))->pluck('uuid')->all())->toContain($category->uuid);
+    }
+
+    $balances = collect($sheet->json('meta.period_ending_balances'))->pluck('balance_raw', 'account_uuid');
+    expect((float) $balances[$first->uuid])->toBe(75.0)
+        ->and((float) $balances[$second->uuid])->toBe(50.0);
+});
+
+it('reads a month ahead of time without moving the active year', function () {
+    $this->travelTo(now()->setDate(2026, 6, 15));
+    $user = User::factory()->create();
+    $headers = managerHeaders($user);
+    createTestAccount($user);
+    $user->years()->create(['year' => 2025]);
+    $user->years()->create(['year' => 2026]);
+
+    $this->getJson(route('api.v1.transactions.show', ['year' => 2026, 'month' => 1]), $headers)->assertSuccessful();
+    $this->getJson(route('api.v1.transactions.show', ['year' => 2025, 'month' => 12, 'prefetch' => 1]), $headers)
+        ->assertSuccessful()
+        ->assertJsonPath('period.year', 2025);
+    expect($user->settings()->value('active_year'))->toBe(2026);
+
+    $this->getJson(route('api.v1.transactions.show', ['year' => 2025, 'month' => 12]), $headers)->assertSuccessful();
+    expect($user->settings()->value('active_year'))->toBe(2025);
 });
 
 it('uploads, reads and archives an import', function () {

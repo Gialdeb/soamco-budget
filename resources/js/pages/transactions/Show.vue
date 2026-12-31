@@ -3283,7 +3283,10 @@ function requestDelete(transaction: MonthlyTransactionSheetTransaction): void {
     deletingTransaction.value = transaction;
 }
 
-const paymentProblemForm = useForm<Record<string, string>>({});
+// Submitting the dialog is the confirmation the backend asks for.
+const paymentProblemForm = useForm<Record<string, boolean>>({
+    confirm_rectification: true,
+});
 const paymentProblemTransaction =
     ref<MonthlyTransactionSheetTransaction | null>(null);
 function reportPaymentProblem(

@@ -3,23 +3,21 @@
 namespace App\Http\Middleware;
 
 use App\Http\Resources\NotificationInboxItemResource;
-use App\Models\Category;
 use App\Models\ChangelogRelease;
 use App\Models\User;
 use App\Services\Accounts\AccessibleAccountsQuery;
 use App\Services\Categories\SharedAccountCategoryTaxonomyService;
 use App\Services\Communication\UserNotificationInboxService;
 use App\Services\OnboardingService;
+use App\Services\Search\EntrySearchFilterOptions;
 use App\Services\Transactions\TransactionNavigationService;
 use App\Support\ContextualHelp\CurrentContextualHelpResolver;
 use App\Support\Pwa\PwaManifestData;
 use App\Support\Seo\PublicPageSeoResolver;
-use App\Supports\CategoryHierarchy;
 use App\Supports\Currency\CurrencySupport;
 use App\Supports\EnabledFeatures;
 use App\Supports\Locale\LocaleResolver;
 use App\Supports\ManagementContextResolver;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -354,72 +352,7 @@ class HandleInertiaRequests extends Middleware
         /** @var User|null $user */
         $user = $request->user();
 
-        if ($user === null) {
-            return null;
-        }
-
-        $accessibleAccountsQuery = app(AccessibleAccountsQuery::class);
-        $accounts = $accessibleAccountsQuery->get($user);
-        $accessibleAccountIds = $accounts->pluck('id')->unique()->all();
-        $accessibleOwnerIds = $accounts->pluck('user_id')->unique()->all();
-        $categoryOptions = [];
-
-        if ($accessibleOwnerIds !== [] || $accessibleAccountIds !== []) {
-            $categoryOptions = Category::query()
-                ->where('is_active', true)
-                ->where('is_selectable', true)
-                ->where(function (Builder $query) use ($accessibleOwnerIds, $accessibleAccountIds): void {
-                    if ($accessibleOwnerIds !== []) {
-                        $query->where(function (Builder $ownedQuery) use ($accessibleOwnerIds): void {
-                            $ownedQuery
-                                ->whereNull('account_id')
-                                ->whereIn('user_id', $accessibleOwnerIds);
-                        });
-                    }
-
-                    if ($accessibleAccountIds !== []) {
-                        $query->orWhereIn('account_id', $accessibleAccountIds);
-                    }
-                })
-                ->orderBy('sort_order')
-                ->orderBy('name')
-                ->get([
-                    'id',
-                    'uuid',
-                    'parent_id',
-                    'name',
-                    'icon',
-                    'color',
-                    'sort_order',
-                    'is_selectable',
-                ]);
-
-            $categoryOptions = collect(CategoryHierarchy::buildFlat($categoryOptions))
-                ->map(fn (array $category): array => [
-                    'value' => (string) $category['uuid'],
-                    'label' => (string) ($category['full_path'] ?? $category['name']),
-                    'full_path' => (string) ($category['full_path'] ?? $category['name']),
-                    'icon' => $category['icon'] ?? null,
-                    'color' => $category['color'] ?? null,
-                    'ancestor_uuids' => collect($category['ancestor_uuids'] ?? [])->filter()->values()->all(),
-                    'is_selectable' => (bool) ($category['is_selectable'] ?? true),
-                ])
-                ->unique('value')
-                ->values()
-                ->all();
-        }
-
-        return [
-            'account_options' => $accounts
-                ->map(fn ($account): array => [
-                    'value' => (string) $account->uuid,
-                    'label' => (string) $account->name,
-                ])
-                ->unique('value')
-                ->values()
-                ->all(),
-            'category_options' => $categoryOptions,
-        ];
+        return $user === null ? null : app(EntrySearchFilterOptions::class)->for($user);
     }
 
     protected function hasSharedCategories(Request $request): bool

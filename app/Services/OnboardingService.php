@@ -2,11 +2,31 @@
 
 namespace App\Services;
 
+use App\Enums\AccountTypeCodeEnum;
 use App\Models\User;
 
 class OnboardingService
 {
     public function __construct(protected UserSettingsService $userSettings) {}
+
+    /** Whether the user has neither a configured account nor a transaction. */
+    public function needsFirstAccount(User $user): bool
+    {
+        $hasOperationalAccounts = $user->accounts()
+            ->where('is_active', true)
+            ->where(function ($query): void {
+                $query
+                    ->whereNotNull('user_bank_id')
+                    ->orWhereNotNull('bank_id')
+                    ->orWhere('opening_balance', '!=', 0)
+                    ->orWhereHas('accountType', function ($accountTypeQuery): void {
+                        $accountTypeQuery->where('code', '!=', AccountTypeCodeEnum::CASH_ACCOUNT->value);
+                    });
+            })
+            ->exists();
+
+        return ! $hasOperationalAccounts && ! $user->transactions()->exists();
+    }
 
     /**
      * @param  array<string, mixed>|null  $stored

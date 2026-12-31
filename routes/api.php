@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\V1\Shared\BudgetPlanningController;
 use App\Http\Controllers\Api\V1\Shared\CategoryController;
 use App\Http\Controllers\Api\V1\Shared\ChangelogFeedController;
 use App\Http\Controllers\Api\V1\Shared\CompoundRecurringEntryController;
+use App\Http\Controllers\Api\V1\Shared\ContextualHelpController;
 use App\Http\Controllers\Api\V1\Shared\CounterpartyPaymentController;
 use App\Http\Controllers\Api\V1\Shared\CreditDebtController;
 use App\Http\Controllers\Api\V1\Shared\CreditDebtPaymentController;
@@ -29,10 +30,12 @@ use App\Http\Controllers\Api\V1\Shared\ExportController;
 use App\Http\Controllers\Api\V1\Shared\HelpCenterArticleController;
 use App\Http\Controllers\Api\V1\Shared\HelpCenterController;
 use App\Http\Controllers\Api\V1\Shared\HelpCenterSectionController;
+use App\Http\Controllers\Api\V1\Shared\ImpersonationConsentController;
 use App\Http\Controllers\Api\V1\Shared\ImportController;
 use App\Http\Controllers\Api\V1\Shared\MonthlyRecapController;
 use App\Http\Controllers\Api\V1\Shared\MoveTrackedItemMovementsController;
 use App\Http\Controllers\Api\V1\Shared\NotificationInboxController;
+use App\Http\Controllers\Api\V1\Shared\OnboardingController;
 use App\Http\Controllers\Api\V1\Shared\ProfileSettingsController;
 use App\Http\Controllers\Api\V1\Shared\RecurringEntryController;
 use App\Http\Controllers\Api\V1\Shared\RecurringEntryManualCostController;
@@ -133,6 +136,11 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::patch('years/{userYear:uuid}/activate', [UserYearController::class, 'activate'])->whereUuid('userYear')->name('years.activate');
                 Route::delete('years/{userYear:uuid}', [UserYearController::class, 'destroy'])->whereUuid('userYear')->name('years.destroy');
                 Route::patch('profile/currency', [UserCurrencyController::class, 'update'])->name('profile.currency');
+                Route::get('profile/impersonation-consent', [ImpersonationConsentController::class, 'show'])->name('profile.impersonation-consent.show');
+                Route::patch('profile/impersonation-consent', [ImpersonationConsentController::class, 'update'])->name('profile.impersonation-consent.update');
+                Route::get('contextual-help', [ContextualHelpController::class, 'index'])->name('contextual-help.index');
+                Route::get('onboarding', [OnboardingController::class, 'show'])->name('onboarding.show');
+                Route::post('onboarding', [OnboardingController::class, 'update'])->name('onboarding.update');
                 Route::get('exchange-rates', [ExchangeRateController::class, 'edit'])->name('exchange-rates.index');
                 Route::get('exports', [ExportController::class, 'edit'])->name('exports.index');
                 Route::get('exports/download', [ExportController::class, 'download'])->name('exports.download');
@@ -182,6 +190,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                     Route::post('{uuid}/restore', [MoveTrackedItemMovementsController::class, 'restore'])->whereUuid('uuid')->name('restore');
                 });
                 Route::get('brands', [BrandCatalogController::class, 'index'])->middleware('throttle:60,1,api-brands')->name('brands.index');
+                Route::post('tracked-items/logo-preview', [TrackedItemLogoController::class, 'preview'])->middleware('throttle:20,1,api-logo-preview')->name('tracked-items.logo-preview');
                 Route::get('tracked-item-logos/{websiteIdentity:uuid}', [TrackedItemLogoController::class, 'show'])->whereUuid('websiteIdentity')->name('tracked-item-logos.show');
 
                 Route::post('tracked-items/shared/{account:uuid}/materialize-personal', [TrackedItemController::class, 'materialize'])->whereUuid('account')->name('tracked-items.materialize');
@@ -280,6 +289,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 });
 
                 Route::get('entry-search', [EntrySearchController::class, 'index'])->name('entry-search');
+                Route::get('entry-search/options', [EntrySearchController::class, 'options'])->name('entry-search.options');
 
                 Route::get('transactions', [TransactionsController::class, 'index'])->name('transactions.index');
                 Route::post('transactions/tracked-items', [TransactionsController::class, 'storeTrackedItemOption'])->name('transactions.tracked-items.store');
