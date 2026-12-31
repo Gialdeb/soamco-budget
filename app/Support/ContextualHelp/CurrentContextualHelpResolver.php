@@ -145,10 +145,11 @@ class CurrentContextualHelpResolver
     {
         $pageKey = $this->resolvePageKey($request);
 
-        if ($pageKey === null) {
-            return null;
-        }
+        return $pageKey === null ? null : $this->resolveForPageKey($pageKey, $request);
+    }
 
+    public function resolveForPageKey(string $pageKey, Request $request): ?ContextualHelpEntry
+    {
         $request->attributes->set(
             'contextual_help_locale',
             $this->localeResolver->current($request),
@@ -177,17 +178,21 @@ class CurrentContextualHelpResolver
     {
         $pageKey = $this->resolvePageKey($request);
 
-        if ($pageKey === null) {
-            return null;
-        }
+        return $pageKey === null ? null : $this->payloadForPageKey($pageKey, $request);
+    }
 
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function payloadForPageKey(string $pageKey, Request $request): ?array
+    {
         $locale = $this->localeResolver->current($request);
 
         return $this->contextualHelpCache->remember(
             $pageKey,
             $locale,
-            function () use ($request): ?array {
-                $entry = $this->resolveForRequest($request);
+            function () use ($pageKey, $request): ?array {
+                $entry = $this->resolveForPageKey($pageKey, $request);
 
                 if ($entry === null) {
                     return null;

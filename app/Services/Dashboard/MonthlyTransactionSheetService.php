@@ -47,7 +47,7 @@ class MonthlyTransactionSheetService
     /**
      * @return array<string, mixed>
      */
-    public function build(User $user, int $year, int $month): array
+    public function build(User $user, int $year, int $month, bool $compact = false): array
     {
         $baseCurrency = $this->normalizeCurrencyCode($user->base_currency_code, 'EUR');
         $availableYears = $this->userYearService->availableYears($user);
@@ -124,16 +124,17 @@ class MonthlyTransactionSheetService
                     ->value('uuid'),
                 'accounts' => $this->buildEditorAccountOptions($user, $transactionFilterPool),
                 'categories' => $this->buildEditorCategoryOptions($user, $transactionFilterPool),
-                'category_overview_items' => $this->buildEditorCategoryOverviewItems($user, $year, $month, $transactions),
+                'category_overview_items' => $compact ? [] : $this->buildEditorCategoryOverviewItems($user, $year, $month, $transactions),
                 'scopes' => $this->buildEditorScopeOptions($user, $transactionFilterPool),
                 'tracked_items' => $this->buildEditorTrackedItemOptions($user, $transactionFilterPool),
                 'shared_expense_counterparties' => app(TrackedItemResolver::class)->counterpartyOptions($user->id),
             ],
+            // The mobile app shows the groups only: the rest is spared its weight.
             'overview' => [
                 'groups' => $this->buildOverviewGroups($sections),
-                'categories' => $this->buildOverviewCategories($sections),
+                ...($compact ? [] : ['categories' => $this->buildOverviewCategories($sections)]),
             ],
-            'sections' => $sections,
+            ...($compact ? [] : ['sections' => $sections]),
             'totals' => [
                 'actual_income_raw' => $transactionTotals['income'] ?? 0,
                 'actual_expense_raw' => abs($transactionTotals['expense'] ?? 0),
@@ -1404,24 +1405,23 @@ class MonthlyTransactionSheetService
         $accountsById = $accounts->keyBy('id');
         $balances = [];
 
-        $transactions = Transaction::query()->notRectified()
-            ->whereIn('account_id', $accountsById->keys()->all())
-            ->whereDate('transaction_date', '<=', $periodEnd->toDateString())
-            ->whereNotNull('balance_after')
-            ->orderBy('transaction_date', 'desc')
-            ->orderBy('id', 'desc')
-            ->get(['account_id', 'transaction_date', 'balance_after']);
+        // The latest row of each account: the whole history is never loaded.
+        foreach ($accountsById as $accountId => $account) {
+            $transaction = Transaction::query()->notRectified()
+                ->where('account_id', $accountId)
+                ->whereDate('transaction_date', '<=', $periodEnd->toDateString())
+                ->whereNotNull('balance_after')
+                ->orderBy('transaction_date', 'desc')
+                ->orderBy('id', 'desc')
+                ->first(['account_id', 'transaction_date', 'balance_after']);
 
-        foreach ($transactions as $transaction) {
-            $accountId = (int) $transaction->account_id;
-
-            if (array_key_exists($accountId, $balances) || ! $accountsById->has($accountId)) {
+            if ($transaction === null) {
                 continue;
             }
 
-            $balances[$accountId] = [
-                'account_id' => $accountId,
-                'account_uuid' => (string) $accountsById[$accountId]->uuid,
+            $balances[(int) $accountId] = [
+                'account_id' => (int) $accountId,
+                'account_uuid' => (string) $account->uuid,
                 'balance_raw' => round((float) $transaction->balance_after, 2),
                 'last_recorded_at' => $transaction->transaction_date?->toDateString(),
             ];
@@ -1649,11 +1649,26 @@ class MonthlyTransactionSheetService
             ->values()
             ->all();
 
+        $taxonomy = app(SharedAccountCategoryTaxonomyService::class);
+        $resolver = $this->operationalTransactionCategoryResolver;
+        $personalOptions = [];
+
         return $this->accessibleAccountsQuery->editable($user)
             ->get(['accounts.*'])
-            ->mapWithKeys(fn (Account $account): array => [
-                $account->uuid => $this->buildEditorCategoryOptionsForAccount($account, $usedCategoryIds),
-            ])
+            ->mapWithKeys(function (Account $account) use ($taxonomy, $resolver, $usedCategoryIds, &$personalOptions): array {
+                if ($taxonomy->usesAccountScopedCatalog($account)) {
+                    return [$account->uuid => $this->buildEditorCategoryOptionsForAccount($account, $usedCategoryIds)];
+                }
+
+                // Personal accounts of the same contributors share one catalog: build it once.
+                $key = implode(',', $resolver->contributorUserIdsForAccount($account));
+                $personalOptions[$key] ??= $this->buildEditorCategoryOptionsForAccount($account, $usedCategoryIds);
+
+                return [$account->uuid => array_map(
+                    fn (array $option): array => [...$option, 'account_uuid' => $account->uuid],
+                    $personalOptions[$key],
+                )];
+            })
             ->all();
     }
 
