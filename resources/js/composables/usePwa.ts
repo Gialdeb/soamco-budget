@@ -6,6 +6,9 @@ const PWA_DEBUG_SELECTOR = 'meta[name="soamco-pwa-debug"]';
 const RELOAD_ON_ACTIVATE_STORAGE_KEY = 'soamco-budget:pwa-reload-on-activate';
 const PWA_DEBUG_STORAGE_KEY = 'soamco-budget:debug-pwa';
 const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+const RELOAD_FALLBACK_MS = 3000;
+const PAGE_VERSION_SELECTOR = 'meta[name="soamco-asset-version"]';
+const VERSION_ENDPOINT_SELECTOR = 'meta[name="soamco-asset-version-endpoint"]';
 const CACHE_PREFIX = 'soamco-budget-';
 
 const isEnabled = ref(false);
@@ -206,13 +209,42 @@ export function notifyPwaUpdateAvailable(): void {
     isUpdateReady.value = true;
 }
 
-function setWaitingWorker(worker: ServiceWorker | null): void {
-    waitingWorker.value = worker;
-    isUpdateReady.value = worker !== null;
+/**
+ * A new worker also shows up on a page that is already up to date, e.g. right
+ * after the reload that applied a release: only an outdated page is announced.
+ */
+async function announceIfPageOutdated(): Promise<void> {
+    const pageVersion = document
+        .querySelector<HTMLMetaElement>(PAGE_VERSION_SELECTOR)
+        ?.content.trim();
+    const endpoint = document
+        .querySelector<HTMLMetaElement>(VERSION_ENDPOINT_SELECTOR)
+        ?.content.trim();
 
-    if (worker === null) {
-        isApplyingUpdate.value = false;
+    if (!pageVersion || !endpoint) {
+        notifyPwaUpdateAvailable();
+
+        return;
     }
+
+    try {
+        const response = await fetch(endpoint, {
+            headers: { Accept: 'application/json' },
+            cache: 'no-store',
+        });
+        const { version } = (await response.json()) as { version?: string };
+
+        if (response.ok && version && version.trim() !== pageVersion) {
+            notifyPwaUpdateAvailable();
+        }
+    } catch {
+        // The asset version guard tries again later.
+    }
+}
+
+function setWaitingWorker(worker: ServiceWorker): void {
+    waitingWorker.value = worker;
+    void announceIfPageOutdated();
 }
 
 function trackInstallingWorker(worker: ServiceWorker | null): void {
@@ -289,7 +321,10 @@ function attachGlobalListeners(): void {
 
             waitingWorker.value = null;
             isApplyingUpdate.value = false;
-            isUpdateReady.value = updateActivated;
+
+            if (updateActivated) {
+                void announceIfPageOutdated();
+            }
         };
 
         navigator.serviceWorker.addEventListener(
@@ -457,15 +492,24 @@ export function usePwa() {
             return;
         }
 
-        if (waitingWorker.value) {
+        // A worker that already took over fires no further controllerchange.
+        if (waitingWorker.value?.state === 'installed') {
             isApplyingUpdate.value = true;
             setReloadOnActivateFlag();
             waitingWorker.value.postMessage({ type: 'SKIP_WAITING' });
+            window.setTimeout(() => {
+                consumeReloadOnActivateFlag();
+                window.location.reload();
+            }, RELOAD_FALLBACK_MS);
 
             return;
         }
 
         window.location.reload();
+    }
+
+    function dismissUpdate(): void {
+        isUpdateReady.value = false;
     }
 
     async function launchInstall(): Promise<
@@ -541,6 +585,7 @@ export function usePwa() {
         installDiagnostic: readonly(installDiagnostic),
         isLaunchingInstallPrompt: readonly(isLaunchingInstallPrompt),
         applyUpdate,
+        dismissUpdate,
         launchInstall,
     };
 }
