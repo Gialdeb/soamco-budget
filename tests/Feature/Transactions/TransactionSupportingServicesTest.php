@@ -23,9 +23,15 @@ use App\Services\Transactions\RecurringEntryLifecycleService;
 use App\Services\Transactions\TransactionNavigationService;
 use App\Services\UserProvisioningService;
 use App\Services\UserYearService;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+
+// The fixtures are dated 2026: without a fixed clock they break at every new year.
+beforeEach(function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-15 12:00:00'));
+});
 
 function g8Plan(User $user, array $attributes = []): RecurringEntry
 {

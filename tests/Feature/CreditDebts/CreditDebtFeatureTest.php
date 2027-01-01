@@ -21,6 +21,11 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 
+// The fixtures are dated 2026: without a fixed clock they break at every new year.
+beforeEach(function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-15 12:00:00'));
+});
+
 beforeEach(function () {
     config(['features.credits_debts.enabled' => true]);
 });

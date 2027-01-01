@@ -16,7 +16,13 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Models\UserBank;
 use App\Models\UserYear;
+use Carbon\CarbonImmutable;
 use Inertia\Testing\AssertableInertia as Assert;
+
+// The fixtures are dated 2026: without a fixed clock they break at every new year.
+beforeEach(function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-15 12:00:00'));
+});
 
 function verifiedAccountUser(): User
 {
