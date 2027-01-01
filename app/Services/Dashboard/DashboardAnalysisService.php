@@ -2,7 +2,6 @@
 
 namespace App\Services\Dashboard;
 
-use App\Enums\CreditDebtTypeEnum;
 use App\Enums\RecurringEntryTypeEnum;
 use App\Enums\RecurringOccurrenceStatusEnum;
 use App\Enums\ScheduledEntryStatusEnum;
@@ -12,30 +11,41 @@ use App\Models\CreditDebtItem;
 use App\Models\RecurringEntryOccurrence;
 use App\Models\ScheduledEntry;
 use App\Models\Transaction;
+use App\Support\MoneyAmount;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 class DashboardAnalysisService
 {
-    public function build(array $dashboard, int $year, ?int $month, array $accountContext): array
+    /**
+     * @param  Collection<int, array<string, mixed>>  $positions  Open credit and debt positions.
+     */
+    public function build(array $dashboard, int $year, ?int $month, array $accountContext, Collection $positions): array
     {
+        $positions = $this->datedPositions($positions, $accountContext['base_currency']);
         $overview = $dashboard['overview'];
         $creditsDebts = $dashboard['credits_debts'];
         $budgetTotal = (float) $overview['budget_total'];
         $expenses = (float) $overview['expense_total'];
         $remainingBudget = round($budgetTotal - $expenses, 2);
-        $timeline = $this->timeline($year, $month, $accountContext, (float) $overview['previous_balance_total'], (float) $overview['current_balance_total']);
+        $timeline = $this->timeline($year, $month, $accountContext, $positions, (float) $overview['previous_balance_total'], (float) $overview['current_balance_total']);
         $selectedPoint = collect($timeline)->firstWhere('is_selected', true) ?? $timeline[0];
         $selectedPeriod = CarbonImmutable::create($selectedPoint['year'], $selectedPoint['month'], 1, 0, 0, 0, config('app.timezone'));
         $openForecastOccurrences = RecurringEntryOccurrence::query()->openObligations()
             ->whereDate('expected_date', '>=', $selectedPeriod->toDateString())->whereDate('expected_date', '<=', $selectedPeriod->endOfMonth()->toDateString())
             ->whereHas('recurringEntry', fn (Builder $query) => $query->whereIn('account_id', $accountContext['account_ids'])->whereIn('user_id', $accountContext['owner_ids']))
             ->with('recurringEntry')->get();
+        $selectedPositions = $this->positionsForMonth($positions, $selectedPeriod->format('Y-m'));
+        $forecastExpenseUuids = $openForecastOccurrences
+            ->filter(fn (RecurringEntryOccurrence $occurrence): bool => $occurrence->recurringEntry->direction === TransactionDirectionEnum::EXPENSE)
+            ->pluck('uuid')->all();
         $detailTimeline = $this->timeline(
             $year,
             $month,
             $accountContext,
+            $positions,
             (float) $overview['previous_balance_total'],
             (float) $overview['current_balance_total'],
             $selectedPeriod->subMonths(3)->startOfMonth(),
@@ -72,9 +82,9 @@ class DashboardAnalysisService
                 ],
                 'simulation_impacts' => [
                     'forecast_expenses_raw' => round(-((float) $selectedPoint['known_expense_raw']), 2),
-                    'open_debts_raw' => round(-((float) $creditsDebts['debts_open_total']), 2),
-                    'open_credits_raw' => round((float) $creditsDebts['credits_open_total'], 2),
-                    'forecast_debts_overlap_raw' => $this->sumOccurrences($openForecastOccurrences, $accountContext['base_currency'], TransactionDirectionEnum::EXPENSE),
+                    'open_debts_raw' => round(-$this->sumPositions($selectedPositions, 'debit'), 2),
+                    'open_credits_raw' => $this->sumPositions($selectedPositions, 'credit'),
+                    'forecast_debts_overlap_raw' => $this->sumPositions($selectedPositions->whereIn('occurrence_uuid', $forecastExpenseUuids), 'debit'),
                 ],
             ],
             'credits_debts' => [
@@ -100,7 +110,7 @@ class DashboardAnalysisService
         ];
     }
 
-    private function timeline(int $year, ?int $month, array $accountContext, float $selectedStartingBalance, float $selectedEndingBalance, ?CarbonImmutable $rangeStart = null, ?CarbonImmutable $rangeEnd = null): array
+    private function timeline(int $year, ?int $month, array $accountContext, Collection $positions, float $selectedStartingBalance, float $selectedEndingBalance, ?CarbonImmutable $rangeStart = null, ?CarbonImmutable $rangeEnd = null): array
     {
         $today = CarbonImmutable::now(config('app.timezone'))->startOfDay();
         $selectedMonth = $month ?? ($year === (int) $today->year ? (int) $today->month : 1);
@@ -131,7 +141,7 @@ class DashboardAnalysisService
                     ->where(fn (Builder $tracked): Builder => $tracked->whereNull('tracked_item_id')->orWhereHas('trackedItem', fn (Builder $item): Builder => $item->whereIn('user_id', $ownerIds)));
             })
             ->with('recurringEntry:id,account_id,direction,currency,entry_type,tracked_item_id')
-            ->get(['id', 'recurring_entry_id', 'expected_date', 'expected_amount']);
+            ->get(['id', 'uuid', 'recurring_entry_id', 'expected_date', 'expected_amount']);
 
         $scheduled = ScheduledEntry::query()
             ->whereIn('account_id', $accountIds)
@@ -141,37 +151,34 @@ class DashboardAnalysisService
             ->where(fn (Builder $query): Builder => $query->whereNull('tracked_item_id')->orWhereHas('trackedItem', fn (Builder $tracked): Builder => $tracked->whereIn('user_id', $ownerIds)))
             ->get(['id', 'scheduled_date', 'direction', 'expected_amount', 'currency']);
 
-        $creditDebts = CreditDebtItem::query()
-            ->whereIn('account_id', $accountIds)
-            ->whereDate('due_date', '>=', $start->toDateString())->whereDate('due_date', '<=', $end->toDateString())
-            ->withSum('payments as paid_amount_sum', 'amount')
-            ->get(['id', 'type', 'total_amount', 'currency_code', 'due_date']);
-
         $transactionsByMonth = $transactions->groupBy(fn (Transaction $transaction): ?string => $transaction->transaction_date?->format('Y-m'));
         $occurrencesByMonth = $occurrences->groupBy(fn (RecurringEntryOccurrence $occurrence): ?string => $occurrence->expected_date?->format('Y-m'));
         $scheduledByMonth = $scheduled->groupBy(fn (ScheduledEntry $entry): ?string => $entry->scheduled_date?->format('Y-m'));
-        $creditDebtsByMonth = $creditDebts->groupBy(fn (CreditDebtItem $item): ?string => $item->due_date?->format('Y-m'));
 
         $periods = collect();
         for ($period = $start->startOfMonth(); $period->lte($end); $period = $period->addMonth()) {
             $periods->push($period);
         }
 
-        $points = $periods->map(function (CarbonImmutable $period) use ($accountContext, $creditDebtsByMonth, $occurrencesByMonth, $scheduledByMonth, $selected, $today, $transactionsByMonth): array {
+        $points = $periods->map(function (CarbonImmutable $period) use ($accountContext, $positions, $occurrencesByMonth, $scheduledByMonth, $selected, $today, $transactionsByMonth): array {
             $key = $period->format('Y-m');
             $actual = $transactionsByMonth->get($key, collect());
             $actualIncome = $this->sumTransactions($actual, $accountContext['base_currency'], TransactionDirectionEnum::INCOME);
             $actualExpense = $this->sumTransactions($actual, $accountContext['base_currency'], TransactionDirectionEnum::EXPENSE);
             $recurring = $occurrencesByMonth->get($key, collect());
             $planned = $scheduledByMonth->get($key, collect());
-            $due = $creditDebtsByMonth->get($key, collect());
+            // Recurring payments are already forecast in their own month: here
+            // they only count once overdue and carried into a later one.
+            $forecastUuids = $recurring->pluck('uuid')->all();
+            $outstanding = $this->positionsForMonth($positions, $key)->reject(fn (array $position): bool => $position['occurrence_uuid'] !== null
+                && (! $position['is_overdue'] || in_array($position['occurrence_uuid'], $forecastUuids, true)));
             $recurringExpense = $this->sumOccurrences($recurring, $accountContext['base_currency'], TransactionDirectionEnum::EXPENSE, RecurringEntryTypeEnum::RECURRING);
             $installmentExpense = $this->sumOccurrences($recurring, $accountContext['base_currency'], TransactionDirectionEnum::EXPENSE, RecurringEntryTypeEnum::INSTALLMENT);
             $recurringIncome = $this->sumOccurrences($recurring, $accountContext['base_currency'], TransactionDirectionEnum::INCOME);
             $scheduledExpense = $this->sumScheduled($planned, $accountContext['base_currency'], TransactionDirectionEnum::EXPENSE);
             $scheduledIncome = $this->sumScheduled($planned, $accountContext['base_currency'], TransactionDirectionEnum::INCOME);
-            $openCredits = $this->sumCreditDebts($due, $accountContext['base_currency'], CreditDebtTypeEnum::CREDIT);
-            $openDebts = $this->sumCreditDebts($due, $accountContext['base_currency'], CreditDebtTypeEnum::DEBIT);
+            $openCredits = $this->sumPositions($outstanding, 'credit');
+            $openDebts = $this->sumPositions($outstanding, 'debit');
             $knownExpense = round($recurringExpense + $installmentExpense + $scheduledExpense, 2);
             $knownIncome = round($recurringIncome + $scheduledIncome, 2);
 
@@ -347,8 +354,56 @@ class DashboardAnalysisService
         return round($items->filter(fn (ScheduledEntry $item): bool => $item->direction === $direction && strtoupper((string) $item->currency) === strtoupper($baseCurrency))->sum('expected_amount'), 2);
     }
 
-    private function sumCreditDebts(Collection $items, string $baseCurrency, CreditDebtTypeEnum $type): float
+    /**
+     * Positions without a due date start from the month they were recorded in;
+     * shared balances have no such date and start from the current month.
+     *
+     * @param  Collection<int, array<string, mixed>>  $positions
+     * @return Collection<int, array{type: string, amount: string, due_month: ?string, start_month: string, is_overdue: bool, occurrence_uuid: ?string}>
+     */
+    private function datedPositions(Collection $positions, string $baseCurrency): Collection
     {
-        return round($items->filter(fn (CreditDebtItem $item): bool => $item->type === $type && strtoupper((string) $item->currency_code) === strtoupper($baseCurrency))->sum(fn (CreditDebtItem $item): float => max(0, (float) $item->total_amount - (float) ($item->paid_amount_sum ?? 0))), 2);
+        $today = CarbonImmutable::now(config('app.timezone'));
+        $recordedAt = CreditDebtItem::query()
+            ->whereIn('uuid', $positions->where('origin', 'manual')->whereNull('due_date')->pluck('uuid')->all())
+            ->pluck('created_at', 'uuid');
+
+        return $positions
+            ->filter(fn (array $position): bool => strtoupper((string) $position['currency_code']) === strtoupper($baseCurrency))
+            ->map(fn (array $position): array => [
+                'type' => $position['type'],
+                'amount' => $position['remaining_amount'],
+                'due_month' => $position['due_date'] === null ? null : substr($position['due_date'], 0, 7),
+                'start_month' => ($recordedAt->get($position['uuid']) ?? $today)->format('Y-m'),
+                'is_overdue' => $position['due_date'] !== null && $position['due_date'] < $today->toDateString(),
+                'occurrence_uuid' => in_array($position['origin'], ['recurring', 'installment'], true)
+                    ? Str::after($position['uuid'], ':')
+                    : null,
+            ])
+            ->values();
+    }
+
+    /**
+     * A position counts in the month it is due; without a due date, or once
+     * overdue, it is carried month after month until it is settled.
+     *
+     * @param  Collection<int, array<string, mixed>>  $positions
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function positionsForMonth(Collection $positions, string $month): Collection
+    {
+        return $positions->filter(fn (array $position): bool => match (true) {
+            $position['due_month'] === null => $month >= $position['start_month'],
+            $position['is_overdue'] => $month >= $position['due_month'],
+            default => $month === $position['due_month'],
+        });
+    }
+
+    /**
+     * @param  Collection<int, array<string, mixed>>  $positions
+     */
+    private function sumPositions(Collection $positions, string $type): float
+    {
+        return $positions->where('type', $type)->sum(fn (array $position): int => MoneyAmount::cents($position['amount'])) / 100;
     }
 }

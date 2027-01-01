@@ -54,11 +54,15 @@ class DashboardService
         try {
             $accountContext = $this->resolveAccountContext($user, $accountScope, $accountUuid);
 
+            $creditDebtPositions = (bool) config('features.credits_debts.enabled')
+                ? $this->derivedObligationsService->openPositions($user, $accountContext['account_ids'])
+                : collect();
+
             $dashboard = [
                 'filters' => $this->getFiltersData($user, $year, $month, $accountContext),
                 'settings' => $this->getSettingsData($user),
                 'overview' => $this->getOverview($user, $year, $month, $accountContext),
-                'credits_debts' => $this->getCreditsDebtsSummary($user, $accountContext),
+                'credits_debts' => $this->getCreditsDebtsSummary($creditDebtPositions),
                 'pending_actions' => $this->getPendingActions($user, $year, $month, $accountContext),
                 'upcoming_events' => $this->getPendingActions($user, $year, $month, $accountContext, true),
                 'monthly_trend' => $this->getMonthlyTrend($year, $month, $accountContext),
@@ -74,7 +78,7 @@ class DashboardService
                 'year_suggestion' => $this->userYearService->buildNextYearSuggestion($user, $year),
             ];
 
-            $dashboard['analysis'] = $this->dashboardAnalysisService->build($dashboard, $year, $month, $accountContext);
+            $dashboard['analysis'] = $this->dashboardAnalysisService->build($dashboard, $year, $month, $accountContext, $creditDebtPositions);
 
             return $this->formatDashboardPayload(
                 $dashboard,
@@ -181,10 +185,10 @@ class DashboardService
      * Outstanding credits and debts are deliberately kept outside the cash
      * balance: only their registered payments create account transactions.
      *
-     * @param  array<string, mixed>  $accountContext
+     * @param  Collection<int, array<string, mixed>>  $positions
      * @return array<string, mixed>
      */
-    protected function getCreditsDebtsSummary(User $user, array $accountContext): array
+    protected function getCreditsDebtsSummary(Collection $positions): array
     {
         if (! (bool) config('features.credits_debts.enabled')) {
             return [
@@ -196,7 +200,6 @@ class DashboardService
             ];
         }
 
-        $positions = $this->derivedObligationsService->openPositions($user, $accountContext['account_ids']);
         $logos = TrackedItem::query()->whereIn('uuid', $positions->map(fn (array $item): ?string => $item['reference']['uuid'] ?? $item['counterparty']['uuid'] ?? null)->filter()->unique())
             ->with('websiteIdentity')->get()->mapWithKeys(fn (TrackedItem $item): array => [$item->uuid => $item->logoUrl()]);
         $summary = $this->derivedObligationsService->openSummary($positions);
