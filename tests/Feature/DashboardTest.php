@@ -48,6 +48,11 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
+// The fixtures are dated 2026: without a fixed clock they break at every new year.
+beforeEach(function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-15 12:00:00'));
+});
+
 test('guests are redirected to the login page', function () {
     $response = $this->get(route('dashboard'));
 
