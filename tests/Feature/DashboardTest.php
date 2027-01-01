@@ -2259,6 +2259,40 @@ function storedPdfCount(): int
         ->count();
 }
 
+test('credits and debts count in their due month and are carried over when undated or overdue', function () {
+    config(['features.credits_debts.enabled' => true]);
+    $this->travelTo(CarbonImmutable::create(2027, 3, 15, 12));
+
+    $user = User::factory()->create(['base_currency_code' => 'EUR']);
+    $account = seedDashboardFixture($user);
+    $item = fn (CreditDebtTypeEnum $type, int $amount, ?string $dueDate, string $recordedAt = '2027-02-10') => CreditDebtItem::factory()->forAccount($account)->create([
+        'type' => $type->value,
+        'total_amount' => $amount,
+        'currency_code' => 'EUR',
+        'due_date' => $dueDate,
+        'created_at' => $recordedAt,
+    ]);
+    $item(CreditDebtTypeEnum::CREDIT, 100, null);
+    $item(CreditDebtTypeEnum::DEBIT, 40, '2027-01-20', '2027-01-02');
+    $item(CreditDebtTypeEnum::DEBIT, 7, '2027-05-20');
+    $overdue = $item(CreditDebtTypeEnum::DEBIT, 1000, '2027-02-20');
+    createDashboardCreditDebtPayment($user, $overdue, $account, '800.00', now()->toDateString());
+
+    $this->actingAs($user)
+        ->get(route('dashboard', ['year' => 2027, 'month' => 4]))
+        ->assertSuccessful()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('dashboard.analysis.timeline', function ($timeline) {
+                $points = collect($timeline)->take(6);
+
+                return $points->pluck('open_debts_raw')->map(fn ($value) => (float) $value)->all() === [40.0, 240.0, 240.0, 240.0, 247.0, 240.0]
+                    && $points->pluck('open_credits_raw')->map(fn ($value) => (float) $value)->all() === [0.0, 100.0, 100.0, 100.0, 100.0, 100.0];
+            })
+            ->where('dashboard.analysis.spending_capacity.simulation_impacts.open_debts_raw', fn ($value) => (float) $value === -240.0)
+            ->where('dashboard.analysis.spending_capacity.simulation_impacts.open_credits_raw', fn ($value) => (float) $value === 100.0)
+            ->where('dashboard.credits_debts.debts_open_total_raw', fn ($value) => (float) $value === 247.0));
+});
+
 function createDashboardCreditDebtPayment(User $user, CreditDebtItem $item, Account $account, string $amount, string $paidAt): CreditDebtPayment
 {
     return app(CreditDebtPaymentService::class)->create($user, $item, [
